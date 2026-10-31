@@ -50,7 +50,7 @@ test("user overrides defaults; project absent", async () => {
 	writeFileSync(s.user, JSON.stringify({ rules: [denySsh, allowAuth] }));
 	const r = await loader(s);
 	assert.equal((await r.decide("/a/auth.json", EMPTY_ENV))?.access, "allow");
-	assert.equal((await r.decide("/a/other.env", EMPTY_ENV))?.access, "deny");
+	assert.equal((await r.decide("/a/.env2", EMPTY_ENV))?.access, "deny");
 });
 
 test("defaultRules:false drops shipped defaults", async () => {
@@ -127,4 +127,30 @@ test("consent: allowed-glob entry auto-loads without ask", async () => {
 	const r = await loader(s, { hasUI: true, ask: async () => { asked++; return true; } });
 	assert.equal((await r.decide("/a/auth.json", EMPTY_ENV))?.access, "allow");
 	assert.equal(asked, 0);
+});
+
+test("rule with missing variable is dropped at load with warning", async () => {
+	const s = setup();
+	writeFileSync(s.defaults, JSON.stringify({ rules: [{ pattern: "$NOPE/x", access: "deny" }, denyEnv] }));
+	const notes = [];
+	const r = await loader(s, { notify: (m) => notes.push(m) });
+	assert.equal(await r.decide("/w/$NOPE/x-fuzz", EMPTY_ENV), undefined);
+	assert.equal((await r.decide("/a/.env", EMPTY_ENV))?.access, "deny");
+	assert.ok(notes.some((m) => String(m).includes("NOPE")));
+});
+
+import { firstMatch, loadDefaults } from "../extensions/config.ts";
+test("firstMatch: allow-before-deny in same list returns the allow", () => {
+	const rules = [allowExample, denyEnv];
+	assert.equal(firstMatch(rules, "/p/.env.example", EMPTY_ENV)?.access, "allow");
+	assert.equal(firstMatch(rules, "/p/.env", EMPTY_ENV)?.access, "deny");
+});
+
+test("loadDefaults: malformed/missing fallback yields []", async (t) => {
+	await t.test("missing", async () => { assert.deepEqual(loadDefaults("/definitely/not/here.json"), []); });
+	await t.test("malformed", async () => {
+		const s = setup();
+		writeFileSync(s.defaults, "{ bad json");
+		assert.deepEqual(loadDefaults(s.defaults), []);
+	});
 });

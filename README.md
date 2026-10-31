@@ -92,3 +92,16 @@ node --test test/
 
 Assert-based self-checks for pattern matching, bash classification, overlay
 semantics, and the block-reason contract.
+
+## Known limits
+
+- Matching is case-sensitive (Linux semantics). `cat /X/SERVER.PEM` is not the
+  same deny as `*.pem`.
+- The bash layer tokenizes by whitespace and strips quotes; it is not a shell
+  parser. Escaped paths, quote-spliced paths and exotic-but-real readers
+  (`install -m`, `dd of=` variants beyond `if=`/`of=`) can evade it. The
+  design deliberately accepts this: warden guards against accidents, not
+  adversaries. For adversarial confinement use an OS sandbox (e.g. bubblewrap
+  via pi-heimdall).
+- `regex:` patterns are reserved syntax and currently reject the rule with a
+  warning at load time (not implemented).

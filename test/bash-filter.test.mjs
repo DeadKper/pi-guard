@@ -59,3 +59,21 @@ test("pip install foo is untouched", () => {
 	assert.equal(readerHit(toks, isPath), null);
 	assert.equal(writerHit(toks, isPath), null);
 });
+
+test("attached redirection creates operator + operand tokens", () => {
+	const toksNoSpace = tokenizeCommand("echo x>>/x/auth.json");
+	assert.ok(toksNoSpace.includes(">") || toksNoSpace.includes(">>"));
+	assert.ok(toksNoSpace.includes("/x/auth.json"));
+});
+
+test("no-space redirection hits via split tokens", () => {
+	const toks = tokenizeCommand("wc -l <~/x/secret.env");
+	const is = (t) => t === "/x/secret.env" || t === "~/x/secret.env" || t === "/x/auth.json";
+	assert.match(String(readerHit(toks, is)), /secret/);
+	assert.match(String(writerHit(tokenizeCommand("echo x>/x/auth.json"), is)), /auth/);
+});
+
+test("dd if=/x/.env caught via = split", () => {
+	const is = (t) => t === "/x/.env";
+	assert.match(String(writerHit(tokenizeCommand("dd if=/x/.env of=/tmp/d"), is)), /env/);
+});

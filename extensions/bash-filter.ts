@@ -8,13 +8,20 @@ const READER_RE = /\b(cat|head|tail|less|more|xxd|base64|hexdump|strings|sed|awk
 export function tokenizeCommand(cmd: string): string[] {
 	const out: string[] = [];
 	for (const m of cmd.matchAll(/"([^"]*)"|'([^']*)'|\S+/g)) {
-		out.push(m[1] !== undefined ? m[1] : m[2] !== undefined ? m[2] : m[0]!);
+		const raw = m[1] !== undefined ? m[1] : m[2] !== undefined ? m[2] : m[0]!;
+		if (m[1] !== undefined || m[2] !== undefined) { out.push(raw); continue; }
+		// split attached redirection (`>/x/f`, `2>/dev/null`) into operator + operand
+		const parts = raw.split(/(?<=[<>])(?=[^<>])|(?<=[^<>])(?=[<>])/);
+		for (const part of parts) {
+			if (part && /[<>]/.test(part) && part.length <= 2) { out.push(part); continue; }
+			if (part) out.push(part);
+		}
 	}
 	return out;
 }
 
 export function pathIn(tok: string, isPath: (t: string) => boolean): string | null {
-	return (isPath(tok) || tok.split(/[$()`|;&]/).some(isPath)) ? tok : null;
+	return (isPath(tok) || tok.split(/[$()`|;&=]/).some(isPath)) ? tok : null;
 }
 
 export function readerHit(tokens: string[], isPath: (t: string) => boolean): string | null {
