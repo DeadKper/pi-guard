@@ -1,0 +1,94 @@
+# pi-warden
+
+Minimal guardrail extension for [pi](https://pi.dev): blocks the agent from reading or
+writing sensitive paths, with **teaching reasons** instead of a bare "no".
+
+As simple as pi-protected-paths, as persuasive as pi-heimdall on the block
+message, one file of config you own.
+
+## Install
+
+Local repo (this checkout), add to `~/.pi/agent/settings.json`:
+
+```json
+{ "packages": ["~/.pi/repos/pi-warden"] }
+```
+
+When published, flip to the remote (`git:codeberg.com/<user>/pi-warden`) or
+`pi install git:codeberg.com/<user>/pi-warden`.
+
+## How it works
+
+One `tool_call` hook, four checks:
+
+- `read` / `write` / `edit` on a denied path → blocked.
+- bash command with a **content reader** (`cat`, `grep`, `sed`, `xxd`, `base64`,
+  `source`, …) touching a denied path → blocked. `wc -l < denied-file` is allowed:
+  it reveals nothing.
+- bash **writers** (`>`, `>>`, `tee`, `rm`, `mv`, `cp`, …) touching a denied path →
+  blocked.
+- Every block returns a reason that names the denial, gives an alternative, lists
+  the bypass channels not to try, and instructs the model never to disable the
+  protection. A TUI notification shows each block.
+
+Accepted gaps (this is a safety net against accident, not a sandbox):
+`python3 -c "open(...)"`, `ssh host cat file`. For real isolation, that is
+bubblewrap territory (see pi-heimdall's sandbox).
+
+## Config
+
+**Rules** — `warden.json`, one optional file per level. Scanned in:
+
+1. `<project>/.pi/warden.json` (only if the project is consented, has full authority)
+2. `~/.pi/agent/warden.json` (your rules)
+3. `<repo>/warden.json` (shipped defaults; skip with `{"defaultRules": false}` in your file)
+
+```json
+{
+  "rules": [
+    { "pattern": "**/.env.example", "access": "allow" },
+    { "pattern": "**/.env*", "access": "deny", "reason": "dotenv files hold secrets" }
+  ]
+}
+```
+
+First matching rule wins — put overrides earlier in the list / earlier in the
+scan order. `deny` blocks reads and writes; `allow` passes. `reason` (optional)
+overrides the auto-generated block message.
+
+**Patterns**: extended globs (`**`, `*`, `?`, `{a,b}`, `[a-z]`), with `~`,
+`$HOME`, `$VAR`, `${VAR}` expansion — expanded values are treated literally, and
+a missing variable makes the rule unable to match (with a warning). A pattern
+prefix `regex:` is reserved syntax for future use.
+
+**Project consent** — warden maintains `~/.pi/agent/warden-paths.json`:
+
+```json
+{ "allowed": ["/home/you/src/myorg"], "declined": ["/home/you/src/untrusted/repo"] }
+```
+
+Entering a project with a local `.pi/warden.json` that is on neither list asks
+once per project ("load local warden rules?"); yes → recorded under `allowed`,
+no → under `declined`. Entries accept globs, so `"~/src/myorg/**"` trusts a
+whole tree without asking. Unlisted project rules are skipped in headless/no-UI
+runs. Projects never write config — only the user consents.
+
+Settings changes apply after `pi`'s `/reload`; the consent registry is
+consulted fresh each session start.
+
+## What is protected by default
+
+`.env*` (except `.env.example`), `~/.pi/agent/auth.json`, `~/.ssh/**`, cloud
+credential dirs (`~/.aws`, `~/.gnupg`, `~/.kube`, `~/.docker`, `~/.config/gh`),
+`~/.netrc`, `~/.vault-token`, `*.pem`/`*.key`/`*.p12`/`*.pfx`,
+`**/credentials.json`, `**/service-account.json`. Notably **not** blanket
+`node_modules/**` — whole tool trees are legitimate reading targets.
+
+## Tests
+
+```
+node --test test/
+```
+
+Assert-based self-checks for pattern matching, bash classification, overlay
+semantics, and the block-reason contract.
