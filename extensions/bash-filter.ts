@@ -33,10 +33,7 @@ export function readerHit(tokens: string[], isPath: (t: string) => boolean): str
 	if (sawPath === null) return null;
 	if (tokens.some((t) => READERS.has(t))) return sawPath;
 	if (tokens.some((t) => READER_RE.test(t) || t === ".")) return sawPath; // x=$(cat ...) style
-	// input redirection: `< path`
-	for (let i = 1; i < tokens.length; i++) {
-		if (tokens[i - 1] === "<" && pathIn(tokens[i]!, isPath)) return pathIn(tokens[i]!, isPath);
-	}
+	// plain `< path` is not content disclosure by itself (e.g. `wc -l < f`)
 	return null;
 }
 

@@ -19,8 +19,12 @@ test("non-content tools touching the path pass", () => {
 	assert.equal(readerHit(["touch", "/x/secret.env"], isPath), null);
 });
 
-test("input redirection counts as reading", () => {
-	assert.match(String(readerHit(["wc", "-l", "<", "/x/secret.env"], isPath)), /secret/);
+test("plain input redirection alone is not content disclosure", () => {
+	assert.equal(readerHit(["wc", "-l", "<", "/x/secret.env"], isPath), null);
+});
+
+test("input redirection with a reader is caught", () => {
+	assert.match(String(readerHit(["cat", "<", "/x/secret.env"], isPath)), /secret/);
 });
 
 test("command substitution with a reader is caught by token scan", () => {
@@ -67,7 +71,7 @@ test("attached redirection creates operator + operand tokens", () => {
 });
 
 test("no-space redirection hits via split tokens", () => {
-	const toks = tokenizeCommand("wc -l <~/x/secret.env");
+	const toks = tokenizeCommand("cat <~/x/secret.env");
 	const is = (t) => t === "/x/secret.env" || t === "~/x/secret.env" || t === "/x/auth.json";
 	assert.match(String(readerHit(toks, is)), /secret/);
 	assert.match(String(writerHit(tokenizeCommand("echo x>/x/auth.json"), is)), /auth/);
