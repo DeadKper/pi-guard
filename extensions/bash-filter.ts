@@ -13,8 +13,7 @@ export function tokenizeCommand(cmd: string): string[] {
 	return out;
 }
 
-// a token can carry a denied path embedded in subshell text, e.g. `$(cat /x/secret.env)`
-function pathIn(tok: string, isPath: (t: string) => boolean): string | null {
+export function pathIn(tok: string, isPath: (t: string) => boolean): string | null {
 	return (isPath(tok) || tok.split(/[$()`|;&]/).some(isPath)) ? tok : null;
 }
 
