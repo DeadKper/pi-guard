@@ -22,7 +22,13 @@
     "sha224sum",
     "sha384sum",
     "sha512sum",
-    "b2sum"
+    "b2sum",
+    {
+      "cmd": "cmp",
+      "opts": [
+        "--silent"
+      ]
+    }
   ],
   "denied": [
     ".",
