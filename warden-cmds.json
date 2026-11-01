@@ -1,8 +1,12 @@
 {
   "allowed": [
-    "wc",
-    "sha256sum",
-    "md5sum",
+    "b2sum",
+    {
+      "cmd": "cmp",
+      "opts": [
+        "--silent"
+      ]
+    },
     {
       "cmd": "grep",
       "opts": [
@@ -11,6 +15,7 @@
         "--silent"
       ]
     },
+    "md5sum",
     {
       "cmd": "rg",
       "opts": [
@@ -20,15 +25,10 @@
     },
     "sha1sum",
     "sha224sum",
+    "sha256sum",
     "sha384sum",
     "sha512sum",
-    "b2sum",
-    {
-      "cmd": "cmp",
-      "opts": [
-        "--silent"
-      ]
-    }
+    "wc"
   ],
   "denied": [
     ".",
