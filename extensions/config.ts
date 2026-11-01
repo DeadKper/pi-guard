@@ -49,7 +49,7 @@ export function loadDefaults(file: string, notify?: (m: string, lvl?: string) =>
 import { readFileSync as _rf, existsSync as _es } from "node:fs";
 export type CmdRule = { cmd: string; opts?: string[] };
 // a plain string entry is shorthand: "wc" ≡ { cmd: "wc" }
-export type CmdTables = { allowed: CmdRule[]; denied: CmdRule[] };
+export type CmdTables = { allowed: CmdRule[]; denied: CmdRule[]; prefixes?: string[] };
 
 // command tables: global file is user-owned; template copied there on first run
 export function loadCmds(globalFile: string, templateFile: string, notify: (m: string, lvl?: string) => void, env?: Record<string, string | undefined>): CmdTables {
@@ -71,9 +71,9 @@ export function loadCmds(globalFile: string, templateFile: string, notify: (m: s
 		// never hard-fail: read the template read-only when global is broken, else empty tables
 		const tmpl = readJson(templateFile);
 		const nT = tmpl && [norm(tmpl.allowed), norm(tmpl.denied)];
-		return nT[0] && nT[1] ? { allowed: nT[0]!, denied: nT[1]! } : { allowed: [], denied: [] };
+		return nT[0] && nT[1] ? { allowed: nT[0]!, denied: nT[1]!, prefixes: Array.isArray(tmpl.prefixes) ? tmpl.prefixes : undefined } : { allowed: [], denied: [] };
 	}
-	return { allowed: norm(obj.allowed)!, denied: norm(obj.denied)! };
+	return { allowed: norm(obj.allowed)!, denied: norm(obj.denied)!, prefixes: Array.isArray(obj.prefixes) ? obj.prefixes.filter((x: any) => typeof x === "string") : undefined };
 }
 
 function loadJson(file: string): any | null {

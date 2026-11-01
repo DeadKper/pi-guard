@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { statements, analyzeStatement, tokenizeCommand } from "../extensions/bash-filter.ts";
 
-const is = (t) => t === "/x/secret.env" || t === "~/x/secret.env" || t === "/x/auth.json";
+const is = (t) => t === "/x/secret.env" || t === "~/x/secret.env" || t === "/x/auth.json" || t === "/x/secret.env.gpg";
 
 const CMDS = {
 	allowed: [{ cmd: "wc" }, { cmd: "sha256sum" }, { cmd: "md5sum" }, { cmd: "grep", opts: ["-q"] }],
@@ -62,4 +62,21 @@ test("subshell readers are still caught ($(...))", () => {
 
 test("dd if=/x/.env is a writer", () => {
 	assert.equal(analyzeStatement(["dd", "if=/x/auth.json", "of=/tmp/o"], CMDS, is)?.kind, "writer");
+});
+
+test("prefixes from tables skip to real command", () => {
+	const T = { allowed: [{ cmd: "wc" }], denied: [{ cmd: "cat" }], prefixes: ["sudo", "doas"] };
+	assert.equal(analyzeStatement(["sudo", "cat", "/x/secret.env"], T, is)?.kind, "reader");
+	assert.equal(analyzeStatement(["doas", "wc", "/x/secret.env"], T, is), null);
+});
+
+test("gpg --verify allowed, gpg denied (plaintext-decryption excluded)", () => {
+	const T = {
+		allowed: [{ cmd: "gpg", opts: ["--verify", "--check-sig", "--fingerprint"] }],
+		denied: [{ cmd: "gpg" }],
+	};
+	assert.equal(analyzeStatement(["gpg", "--verify", "/x/secret.env.gpg"], T, is), null);
+	assert.equal(analyzeStatement(["gpg", "--verify", "--fingerprint", "/x/secret.env.gpg"], T, is), null);
+	assert.equal(analyzeStatement(["gpg", "-d", "/x/secret.env.gpg"], T, is)?.kind, "reader");
+	assert.equal(analyzeStatement(["gpg", "/x/secret.env.gpg"], T, is)?.kind, "reader");
 });

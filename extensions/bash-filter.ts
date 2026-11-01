@@ -3,7 +3,7 @@
 // Command tables (allowed/denied, opts = any-of) come from warden-cmds.json.
 
 export type CmdRule = { cmd: string; opts?: string[] };
-export type CmdTables = { allowed: CmdRule[]; denied: CmdRule[] };
+export type CmdTables = { allowed: CmdRule[]; denied: CmdRule[]; prefixes?: string[] };
 
 export function tokenizeCommand(cmd: string): string[] {
 	const out: string[] = [];
@@ -33,7 +33,7 @@ export function statements(cmd: string): string[][] {
 }
 
 const ENV_ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
-const WRAPPERS = new Set(["sudo", "env", "eval", "exec", "nice", "nohup", "timeout"]);
+const DEFAULT_PREFIXES = ["sudo", "doas", "pkexec", "env", "eval", "exec", "nice", "nohup", "timeout", "command", "builtin"];
 const BASENAME = /\/|\$/;
 const SHELL_READER_RE = /(?<![\w$])(cat|head|tail|less|more|xxd|base64|hexdump|strings|sed|awk|grep|rg|source)\b/;
 
@@ -43,7 +43,8 @@ export function analyzeStatement(toks: string[], tables: CmdTables, isPath: (t: 
 	if (!toks.some((t) => pathIn(t, isPath))) return null;
 	let i = 0;
 	while (i < toks.length && ENV_ASSIGN.test(toks[i]!)) i++;
-	if (i < toks.length && WRAPPERS.has(toks[i]!)) {
+	const prefixes = new Set(tables.prefixes && tables.prefixes.length > 0 ? tables.prefixes : DEFAULT_PREFIXES);
+	if (i < toks.length && prefixes.has(toks[i]!)) {
 		i++;
 		while (i < toks.length && ENV_ASSIGN.test(toks[i]!)) i++;
 	}

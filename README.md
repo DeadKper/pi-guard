@@ -130,3 +130,8 @@ copied there on first run; you own it after that):
   correctness.
 - Statements split on `|`, `;`, `&&`, `||`; so `cat secret | wc -l` passes
   while `cat secret | tee /tmp/persist` blocks.
+
+**Prefixes** — `prefixes` in the same file lists wrapper commands whose real
+command follows them (`sudo`, `doas`, `pkexec`, `env`, `timeout`, …). The
+shipped template includes a default set; classification skips them and judges
+the command they wrap.

@@ -1,14 +1,52 @@
 {
   "allowed": [
-    "wc", "sha256sum", "md5sum",
-    { "cmd": "grep", "opts": ["-q"] }
+    "wc",
+    "sha256sum",
+    "md5sum",
+    {
+      "cmd": "grep",
+      "opts": [
+        "-q"
+      ]
+    }
   ],
   "denied": [
-    "cat", "head", "tail", "less", "more",
-    "xxd", "base64", "hexdump", "strings",
-    "sed", "awk", "grep", "rg",
-    "source", ".",
-    "tee", "truncate", "rm", "shred", "mv", "cp",
-    "touch", "install", "dd"
+    "cat",
+    "head",
+    "tail",
+    "less",
+    "more",
+    "xxd",
+    "base64",
+    "hexdump",
+    "strings",
+    "sed",
+    "awk",
+    "grep",
+    "rg",
+    "source",
+    ".",
+    "tee",
+    "truncate",
+    "rm",
+    "shred",
+    "mv",
+    "cp",
+    "touch",
+    "install",
+    "dd"
+  ],
+  "prefixes": [
+    "sudo",
+    "doas",
+    "pkexec",
+    "env",
+    "eval",
+    "exec",
+    "nice",
+    "nohup",
+    "timeout",
+    "command",
+    "builtin"
   ]
 }
