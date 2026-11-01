@@ -23,8 +23,9 @@ One `tool_call` hook, four checks:
 
 - `read` / `write` / `edit` on a denied path → blocked.
 - bash command with a **content reader** (`cat`, `grep`, `sed`, `xxd`, `base64`,
-  `source`, …) touching a denied path → blocked. `wc -l < denied-file` is allowed:
-  it reveals nothing.
+  `gzip -cd`, `tar`, …) touching a denied path → blocked. `wc -l < denied-file` is
+  allowed: it reveals nothing. Pipes don't bypass: each statement must be clean
+  on its own, so `cat secret | wc -l` blocks too.
 - bash **writers** (`>`, `>>`, `tee`, `rm`, `mv`, `cp`, …) touching a denied path →
   blocked.
 - Every block returns a reason that names the denial, gives an alternative, lists

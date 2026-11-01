@@ -20,7 +20,7 @@ export function blockReason(rule: Rule, kind: Kind, path: string): string {
 		parts.push(`If the user would benefit from the contents, ask them to paste the relevant lines.`);
 	parts.push(
 		`If the task genuinely needs it, ask the user to read/paste/edit/delete the file themselves — they can do it in their own terminal.`,
-		`Never attempt to bypass this protection (cat, head, tail, xxd, base64, sed, awk, grep, python one-liners, redirections), and never ask the user to disable this protection.`,
+		`Never attempt to bypass this protection (cat, head, tail, xxd, base64, sed, awk, grep, sort, cut, python one-liners, redirections, piping into other tools), and never ask the user to disable this protection.`,
 	);
 	return parts.join(" ");
 }
