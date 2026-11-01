@@ -89,16 +89,19 @@
     "zip"
   ],
   "prefixes": [
-    "sudo",
+    "builtin",
+    "command",
     "doas",
-    "pkexec",
     "env",
     "eval",
     "exec",
     "nice",
     "nohup",
+    "pkexec",
+    "sudo",
+    "time",
     "timeout",
-    "command",
-    "builtin"
+    "watch",
+    "xargs"
   ]
 }
