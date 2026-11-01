@@ -6,13 +6,16 @@
     {
       "cmd": "grep",
       "opts": [
-        "-q"
+        "-q",
+        "--quiet",
+        "--silent"
       ]
     },
     {
       "cmd": "rg",
       "opts": [
-        "-q"
+        "-q",
+        "--quiet"
       ]
     }
   ],
