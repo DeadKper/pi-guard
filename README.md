@@ -105,3 +105,28 @@ semantics, and the block-reason contract.
   via pi-heimdall).
 - `regex:` patterns are reserved syntax and currently reject the rule with a
   warning at load time (not implemented).
+
+## Command tables
+
+Bash-blocking decisions read `~/.pi/agent/warden-cmds.json` (shipped template
+copied there on first run; you own it after that):
+
+```json
+{
+  "allowed": [
+    { "cmd": "wc" },
+    { "cmd": "grep", "opts": ["-q"] }
+  ],
+  "denied": [
+    { "cmd": "cat" }, { "cmd": "xxd" }, { "cmd": "tee" }
+  ]
+}
+```
+
+- A denied-path command is checked **allowed → denied → unlisted**. `opts` is
+  an any-of match on the statement's options (`grep -q` passes, plain `grep`
+  is denied). Unlisted commands (`stat`, `python3`, …) pass — warden guards
+  against accidents, so keep your table current; you are its means of
+  correctness.
+- Statements split on `|`, `;`, `&&`, `||`; so `cat secret | wc -l` passes
+  while `cat secret | tee /tmp/persist` blocks.
