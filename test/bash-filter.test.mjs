@@ -80,3 +80,14 @@ test("gpg --verify allowed, gpg denied (plaintext-decryption excluded)", () => {
 	assert.equal(analyzeStatement(["gpg", "-d", "/x/secret.env.gpg"], T, is)?.kind, "reader");
 	assert.equal(analyzeStatement(["gpg", "/x/secret.env.gpg"], T, is)?.kind, "reader");
 });
+
+test("bundled short options count as opts present (-wq contains -q)", () => {
+	const T = {
+		allowed: [{ cmd: "grep", opts: ["-q"] }],
+		denied: [{ cmd: "grep" }],
+	};
+	assert.equal(analyzeStatement(["grep", "-wq", "KEY", "/x/secret.env"], T, is), null);
+	assert.equal(analyzeStatement(["grep", "-nq", "KEY", "/x/secret.env"], T, is), null);
+	assert.equal(analyzeStatement(["grep", "-qn", "KEY", "/x/secret.env"], T, is), null);
+	assert.equal(analyzeStatement(["grep", "-q", "KEY", "/x/secret.env"], T, is), null);
+});

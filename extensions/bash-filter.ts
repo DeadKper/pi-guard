@@ -79,12 +79,24 @@ export function analyzeStatement(toks: string[], tables: CmdTables, isPath: (t: 
 
 const WRITER_CMDS = new Set(["tee", "truncate", "rm", "shred", "mv", "cp", "touch", "install", "dd"]);
 
+function bundleMatch(o: string, w: string): boolean {
+	if (o === w) return true;
+	if (w.endsWith("=") && o.startsWith(w)) return true;
+	if (w + "=" === o || o.startsWith(w + "=")) return true;
+	// `-wq` bundles a wanted `-q` when every wanted short letter is in the bundle
+	if (/^-[a-zA-Z]+$/.test(o) && /^-[a-zA-Z]+$/.test(w)) {
+		const letters = o.slice(1);
+		return w.slice(1).split("").every((c) => letters.includes(c));
+	}
+	return false;
+}
+
 function ruleFor(list: CmdRule[], cmd: string, opts: string[]): CmdRule | undefined {
 	for (const r of list) {
 		if (r.cmd !== cmd) continue;
 		if (!r.opts || r.opts.length === 0) return r;
-		// opts is an OR: any listed option present (as flag or prefix=)
-		if (opts.some((o) => r.opts!.some((w) => o === w || (w.endsWith("=") && o.startsWith(w)) || o.startsWith(w + "=")))) return r;
+		// opts is an OR: any listed option present (as flag, prefix=, or bundled short like `-wq` for `-q`)
+		if (opts.some((o) => r.opts!.some((w) => bundleMatch(o, w)))) return r;
 	}
 	return undefined;
 }
