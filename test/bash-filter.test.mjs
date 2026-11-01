@@ -91,3 +91,13 @@ test("bundled short options count as opts present (-wq contains -q)", () => {
 	assert.equal(analyzeStatement(["grep", "-qn", "KEY", "/x/secret.env"], T, is), null);
 	assert.equal(analyzeStatement(["grep", "-q", "KEY", "/x/secret.env"], T, is), null);
 });
+
+test("bundling only applies to single-letter wanted opts", () => {
+	const T = {
+		allowed: [{ cmd: "find", opts: ["-print"] }, { cmd: "grep", opts: ["-q"] }],
+		denied: [{ cmd: "find" }, { cmd: "grep" }],
+	};
+	assert.equal(analyzeStatement(["find", "-printall", "/x/secret.env"], T, is)?.kind, "reader"); // -print all != -print
+	assert.equal(analyzeStatement(["find", "-prx", "/x/secret.env"], T, is)?.kind, "reader"); // -pr is not -print
+	assert.equal(analyzeStatement(["grep", "-wq", "KEY", "/x/secret.env"], T, is), null); // single-letter wanted bundles
+});

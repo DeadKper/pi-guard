@@ -84,9 +84,9 @@ function bundleMatch(o: string, w: string): boolean {
 	if (w.endsWith("=") && o.startsWith(w)) return true;
 	if (w + "=" === o || o.startsWith(w + "=")) return true;
 	// `-wq` bundles a wanted `-q` when every wanted short letter is in the bundle
-	if (/^-[a-zA-Z]+$/.test(o) && /^-[a-zA-Z]+$/.test(w)) {
-		const letters = o.slice(1);
-		return w.slice(1).split("").every((c) => letters.includes(c));
+	// bundling only for single-letter wants: -wq implies -q; -prx does NOT imply -print
+	if (/^-[a-zA-Z]$/.test(w) && /^-[a-zA-Z]+$/.test(o)) {
+		return o.slice(1).includes(w[1]!);
 	}
 	return false;
 }
