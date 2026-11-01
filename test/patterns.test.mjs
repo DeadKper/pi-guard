@@ -8,11 +8,11 @@ test("double-star catches nested dotenv", () => {
 });
 
 test("~ expands via $HOME / process env", () => {
-  const env = { HOME: "/tmp/warden-test-home" };
-  assert.equal(matchPath("~/.ssh/**", "/tmp/warden-test-home/.ssh/id_rsa", env), true);
-  assert.equal(matchPath("$HOME/.ssh/**", "/tmp/warden-test-home/.ssh/id_rsa", env), true);
-  assert.equal(matchPath("~/.ssh/**", "/tmp/warden-test-home/.ssh", env), true);
-  assert.equal(matchPath("~/.ssh/**", "/tmp/warden-test-home/.ssh2/a", env), false);
+  const env = { HOME: "/tmp/guard-test-home" };
+  assert.equal(matchPath("~/.ssh/**", "/tmp/guard-test-home/.ssh/id_rsa", env), true);
+  assert.equal(matchPath("$HOME/.ssh/**", "/tmp/guard-test-home/.ssh/id_rsa", env), true);
+  assert.equal(matchPath("~/.ssh/**", "/tmp/guard-test-home/.ssh", env), true);
+  assert.equal(matchPath("~/.ssh/**", "/tmp/guard-test-home/.ssh2/a", env), false);
 });
 
 test("brace alternation and literal fallthrough", () => {
@@ -52,7 +52,7 @@ test("exact path match", () => {
 test("nested brace alternatives keep their glob semantics", () => {
 	assert.equal(matchPath("**/{keys/**,*.key}", "/x/server.key"), true);
 	assert.equal(matchPath("**/{keys/**,*.key}", "/x/keys/a"), true);
-	assert.equal(matchPath("~/{a,b}/f", "/tmp/warden-test-home2/a/f", { HOME: "/tmp/warden-test-home2" }), true);
+	assert.equal(matchPath("~/{a,b}/f", "/tmp/guard-test-home2/a/f", { HOME: "/tmp/guard-test-home2" }), true);
 });
 
 test("regex: prefix is not implemented in v1 — rule cannot match", () => {
@@ -61,13 +61,13 @@ test("regex: prefix is not implemented in v1 — rule cannot match", () => {
 
 import { canonicalPath } from "../extensions/patterns.ts";
 test("canonical target expansion: ~, $HOME, $VAR, . and ..", () => {
-	assert.equal(canonicalPath("~/.ssh/id_rsa", "/w", { HOME: "/tmp/warden-test-home" }), "/tmp/warden-test-home/.ssh/id_rsa");
-	assert.equal(canonicalPath("$HOME/.ssh/id_rsa", "/w", { HOME: "/tmp/warden-test-home" }), "/tmp/warden-test-home/.ssh/id_rsa");
+	assert.equal(canonicalPath("~/.ssh/id_rsa", "/w", { HOME: "/tmp/guard-test-home" }), "/tmp/guard-test-home/.ssh/id_rsa");
+	assert.equal(canonicalPath("$HOME/.ssh/id_rsa", "/w", { HOME: "/tmp/guard-test-home" }), "/tmp/guard-test-home/.ssh/id_rsa");
 	assert.equal(canonicalPath("$EW/g/../f", "/w", { EW: "/x" }), "/x/f");
 	assert.equal(canonicalPath("f.env", "/w", {}), "/w/f.env");
 	assert.equal(canonicalPath("./auth.json", "/home/u/.pi/agent/", {}), "/home/u/.pi/agent/auth.json");
 });
 
 test("target-side expansion defeats the literal bypass", () => {
-	assert.equal(matchPath("~/.ssh/**", canonicalPath("~/.ssh/id_rsa", "/w", { HOME: "/tmp/warden-test-home" }), { HOME: "/tmp/warden-test-home" }), true);
+	assert.equal(matchPath("~/.ssh/**", canonicalPath("~/.ssh/id_rsa", "/w", { HOME: "/tmp/guard-test-home" }), { HOME: "/tmp/guard-test-home" }), true);
 });

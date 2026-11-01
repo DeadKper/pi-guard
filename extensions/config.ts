@@ -19,22 +19,22 @@ function readJson(file: string): any | null {
 function validRules(obj: any, file: string, notify: (m: string, lvl?: string) => void, env?: Record<string, string | undefined>): Rule[] | null {
 	if (obj === null) return null; // absent
 	if (obj === undefined || !Array.isArray(obj.rules)) {
-		notify(`warden: malformed config ${file} — skipped`, "warning");
+		notify(`guard: malformed config ${file} — skipped`, "warning");
 		return null;
 	}
 	const kept: Rule[] = [];
 	for (const r of obj.rules) {
 		if (typeof r?.pattern !== "string" || (r.access !== "allow" && r.access !== "deny")) {
-			notify(`warden: dropped malformed rule in ${file}`, "warning");
+			notify(`guard: dropped malformed rule in ${file}`, "warning");
 			continue;
 		}
 		if (r.pattern.startsWith("regex:")) {
-			notify(`warden: regex: patterns are reserved and not supported yet — dropped rule "${r.pattern}"`, "warning");
+			notify(`guard: regex: patterns are reserved and not supported yet — dropped rule "${r.pattern}"`, "warning");
 			continue;
 		}
 		const { missingVars } = expandPattern(r.pattern, env ?? process.env);
 		if (missingVars.length > 0) {
-			notify(`warden: rule pattern "${r.pattern}" uses unset variable(s) ${missingVars.join(", ")} — rule cannot match`, "warning");
+			notify(`guard: rule pattern "${r.pattern}" uses unset variable(s) ${missingVars.join(", ")} — rule cannot match`, "warning");
 			continue;
 		}
 		kept.push(r);
@@ -67,7 +67,7 @@ export function loadCmds(globalFile: string, templateFile: string, notify: (m: s
 			: null;
 	const ok = (l: any): l is CmdRule[] => norm(l) !== null;
 	if (!obj || !ok(obj.allowed) || !ok(obj.denied)) {
-		notify(`warden: malformed command tables ${source} — falling back to shipped template`, "warning");
+		notify(`guard: malformed command tables ${source} — falling back to shipped template`, "warning");
 		// never hard-fail: read the template read-only when global is broken, else empty tables
 		const tmpl = readJson(templateFile);
 		const nT = tmpl && [norm(tmpl.allowed), norm(tmpl.denied)];
@@ -110,7 +110,7 @@ export async function loadRules(opts: {
 	const reg = readRegistry(opts.registryFile);
 
 	let project: Rule[] | null = null;
-	const localFile = `${opts.cwd}/.pi/warden.json`;
+	const localFile = `${opts.cwd}/.pi/guard.json`;
 	const onList = (list: string[]) => list.some((p) => matchPath(p, opts.cwd, env));
 	if (existsSync(localFile)) {
 		if (onList(reg.allowed)) {
@@ -125,7 +125,7 @@ export async function loadRules(opts: {
 				writeRegistry(opts.registryFile, reg);
 			}
 		} else if (!onList(reg.declined)) {
-			notify("warden: local project rules found but not allowed yet — skipped", "info");
+			notify("guard: local project rules found but not allowed yet — skipped", "info");
 		}
 	}
 

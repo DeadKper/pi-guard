@@ -19,20 +19,20 @@ test("package manifest declares the extension so pi loads it", () => {
 });
 
 test("extension registers session_start and tool_call handlers", async () => {
-	const { default: warden } = await import("../extensions/warden.ts");
-	assert.equal(typeof warden, "function");
+	const { default: guard } = await import("../extensions/guard.ts");
+	assert.equal(typeof guard, "function");
 	const events = [];
 	const pi = { on: (ev) => events.push(ev) };
-	warden(pi);
+	guard(pi);
 	assert.ok(events.includes("session_start"), "must hook session_start");
 	assert.ok(events.includes("tool_call"), "must hook tool_call");
 });
 
 test("loadCmds copies template to a missing global location", () => {
-	const root = mkdtempSync(join(tmpdir(), "warden-load-"));
-	const global = join(root, "agent", "warden-cmds.json");
+	const root = mkdtempSync(join(tmpdir(), "guard-load-"));
+	const global = join(root, "agent", "guard-cmds.json");
 	try {
-		const t = loadCmds(global, join(repo, "warden-cmds.json"), () => {});
+		const t = loadCmds(global, join(repo, "guard-cmds.json"), () => {});
 		assert.ok(existsSync(global), "template must be copied to global on first load");
 		assert.ok(t.allowed.length > 0 && t.denied.length > 0);
 		assert.ok(Array.isArray(t.prefixes), "prefixes must round-trip from the template");

@@ -1,6 +1,6 @@
 // ponytail: statement splitting + first-word-as-command classification.
 // NOT a shell interpreter: word semantics only; unknown commands pass (accepted gap).
-// Command tables (allowed/denied, opts = any-of) come from warden-cmds.json.
+// Command tables (allowed/denied, opts = any-of) come from guard-cmds.json.
 
 export type CmdRule = { cmd: string; opts?: string[] };
 export type CmdTables = { allowed: CmdRule[]; denied: CmdRule[]; prefixes?: string[] };

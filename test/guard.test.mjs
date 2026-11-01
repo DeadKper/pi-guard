@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { blockReason } from "../extensions/warden.ts";
+import { blockReason } from "../extensions/guard.ts";
 
 const deny = { pattern: "~/.pi/agent/auth.json", access: "deny" };
 const denyReason = { pattern: "**/.env*", access: "deny", reason: "dotenv files hold secrets" };

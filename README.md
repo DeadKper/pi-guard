@@ -1,4 +1,4 @@
-# pi-warden
+# pi-guard
 
 Minimal guardrail extension for [pi](https://pi.dev): blocks the agent from reading or
 writing sensitive paths, with **teaching reasons** instead of a bare "no".
@@ -11,11 +11,11 @@ message, one file of config you own.
 Local repo (this checkout), add to `~/.pi/agent/settings.json`:
 
 ```json
-{ "packages": ["~/.pi/repos/pi-warden"] }
+{ "packages": ["~/.pi/repos/pi-guard"] }
 ```
 
-When published, flip to the remote (`git:codeberg.com/<user>/pi-warden`) or
-`pi install git:codeberg.com/<user>/pi-warden`.
+When published, flip to the remote (`git:codeberg.com/<user>/pi-guard`) or
+`pi install git:codeberg.com/<user>/pi-guard`.
 
 ## How it works
 
@@ -38,11 +38,11 @@ bubblewrap territory (see pi-heimdall's sandbox).
 
 ## Config
 
-**Rules** — `warden.json`, one optional file per level. Scanned in:
+**Rules** — `guard.json`, one optional file per level. Scanned in:
 
-1. `<project>/.pi/warden.json` (only if the project is consented, has full authority)
-2. `~/.pi/agent/warden.json` (your rules)
-3. `<repo>/warden.json` (shipped defaults; skip with `{"defaultRules": false}` in your file)
+1. `<project>/.pi/guard.json` (only if the project is consented, has full authority)
+2. `~/.pi/agent/guard.json` (your rules)
+3. `<repo>/guard.json` (shipped defaults; skip with `{"defaultRules": false}` in your file)
 
 ```json
 {
@@ -62,14 +62,14 @@ overrides the auto-generated block message.
 a missing variable makes the rule unable to match (with a warning). A pattern
 prefix `regex:` is reserved syntax for future use.
 
-**Project consent** — warden maintains `~/.pi/agent/warden-paths.json`:
+**Project consent** — guard maintains `~/.pi/agent/guard-paths.json`:
 
 ```json
 { "allowed": ["/home/you/src/myorg"], "declined": ["/home/you/src/untrusted/repo"] }
 ```
 
-Entering a project with a local `.pi/warden.json` that is on neither list asks
-once per project ("load local warden rules?"); yes → recorded under `allowed`,
+Entering a project with a local `.pi/guard.json` that is on neither list asks
+once per project ("load local guard rules?"); yes → recorded under `allowed`,
 no → under `declined`. Entries accept globs, so `"~/src/myorg/**"` trusts a
 whole tree without asking. Unlisted project rules are skipped in headless/no-UI
 runs. Projects never write config — only the user consents.
@@ -101,7 +101,7 @@ semantics, and the block-reason contract.
 - The bash layer tokenizes by whitespace and strips quotes; it is not a shell
   parser. Escaped paths, quote-spliced paths and exotic-but-real readers
   (`install -m`, `dd of=` variants beyond `if=`/`of=`) can evade it. The
-  design deliberately accepts this: warden guards against accidents, not
+  design deliberately accepts this: guard guards against accidents, not
   adversaries. For adversarial confinement use an OS sandbox (e.g. bubblewrap
   via pi-heimdall).
 - `regex:` patterns are reserved syntax and currently reject the rule with a
@@ -109,7 +109,7 @@ semantics, and the block-reason contract.
 
 ## Command tables
 
-Bash-blocking decisions read `~/.pi/agent/warden-cmds.json` (shipped template
+Bash-blocking decisions read `~/.pi/agent/guard-cmds.json` (shipped template
 copied there on first run; you own it after that):
 
 ```json
@@ -126,7 +126,7 @@ copied there on first run; you own it after that):
 
 - A denied-path command is checked **allowed → denied → unlisted**. `opts` is
   an any-of match on the statement's options (`grep -q` passes, plain `grep`
-  is denied). Unlisted commands (`stat`, `python3`, …) pass — warden guards
+  is denied). Unlisted commands (`stat`, `python3`, …) pass — guard guards
   against accidents, so keep your table current; you are its means of
   correctness.
 - Statements split on `|`, `;`, `&&`, `||`; each statement is analyzed

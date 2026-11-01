@@ -8,9 +8,9 @@ import { loadRules, loadDefaults, firstMatch, loadCmds, type Rule, type CmdTable
 type Kind = "read" | "write" | "reader" | "writer";
 
 export function blockReason(rule: Rule, kind: Kind, path: string): string {
-	const why = rule.reason ?? "this file matches your warden deny rules and may contain secrets or fragile configuration.";
+	const why = rule.reason ?? "this file matches your guard deny rules and may contain secrets or fragile configuration.";
 	const parts = [
-		`Blocked: ${kind === "read" || kind === "reader" ? "reading" : "writing"} "${path}" is denied by a warden rule (pattern: ${rule.pattern}). ${why}`,
+		`Blocked: ${kind === "read" || kind === "reader" ? "reading" : "writing"} "${path}" is denied by a guard rule (pattern: ${rule.pattern}). ${why}`,
 	];
 	if (kind === "reader")
 		parts.push(`If you need meta-information and not the contents, prefer tools that do not expose it (e.g. \`wc -l < ${path}\`).`);
@@ -34,15 +34,15 @@ let state: State | null = null;
 async function prepare(ctx: { cwd?: string; hasUI?: boolean; ui?: any }, defaultsFile: string): Promise<void> {
 	const cwd = ctx.cwd ?? process.cwd();
 	const notify = (m: string, lvl?: string) => { try { ctx.hasUI && ctx.ui?.notify(m, lvl as any); } catch {} };
-	const tables = loadCmds(join(AGENT_DIR, "warden-cmds.json"), join(dirname(defaultsFile), "warden-cmds.json"), notify);
+	const tables = loadCmds(join(AGENT_DIR, "guard-cmds.json"), join(dirname(defaultsFile), "guard-cmds.json"), notify);
 	try {
 		const loaded = await loadRules({
 			cwd,
-			userFile: join(AGENT_DIR, "warden.json"),
+			userFile: join(AGENT_DIR, "guard.json"),
 			defaultsFile,
-			registryFile: join(AGENT_DIR, "warden-paths.json"),
+			registryFile: join(AGENT_DIR, "guard-paths.json"),
 			hasUI: ctx.hasUI,
-			ask: async (dir) => ctx.ui.confirm("warden: local rules", `Load local warden rules for ${dir}? [y/N]`),
+			ask: async (dir) => ctx.ui.confirm("guard: local rules", `Load local guard rules for ${dir}? [y/N]`),
 			notify,
 		});
 			state = { cwd, rules: loaded.rules, tables, ruleFor: (p) => firstMatch(loaded.rules, p) };
@@ -56,8 +56,8 @@ function reset(): void {
 	state = null;
 }
 
-export default function warden(pi: any) {
-	const defaultsFile = join(dirname(fileURLToPath(import.meta.url))!, "..", "warden.json");
+export default function guard(pi: any) {
+	const defaultsFile = join(dirname(fileURLToPath(import.meta.url))!, "..", "guard.json");
 
 	pi.on("session_start", async (_e: any, ctx: any) => {
 		await prepare(ctx, defaultsFile);
@@ -78,7 +78,7 @@ export default function warden(pi: any) {
 			if (!rule && abs !== raw) rule = ruleFor(raw);
 			if (rule?.access === "deny") {
 				const k = (name === "read" ? "read" : "write") as Kind;
-				ctx.hasUI && ctx.ui.notify(`warden: blocked ${k} of ${abs}`, "warning");
+				ctx.hasUI && ctx.ui.notify(`guard: blocked ${k} of ${abs}`, "warning");
 				return { block: true, reason: blockReason(rule, k, abs) };
 			}
 			return undefined;
@@ -92,7 +92,7 @@ export default function warden(pi: any) {
 			if (hit) {
 				const rule = ruleFor(canonicalPath(hit.path, cwd)) ?? ruleFor(hit.path);
 				if (rule?.access === "deny") {
-					ctx.hasUI && ctx.ui.notify(`warden: blocked bash ${hit.cmd} touching ${hit.path}`, "warning");
+					ctx.hasUI && ctx.ui.notify(`guard: blocked bash ${hit.cmd} touching ${hit.path}`, "warning");
 					return { block: true, reason: blockReason(rule, hit.kind as Kind, hit.path) };
 				}
 			}
