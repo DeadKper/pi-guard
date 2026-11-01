@@ -1,0 +1,15 @@
+{
+  "allowed": [
+    { "cmd": "wc" },
+    { "cmd": "sha256sum" },
+    { "cmd": "md5sum" }
+  ],
+  "denied": [
+    { "cmd": "cat" }, { "cmd": "head" }, { "cmd": "tail" }, { "cmd": "less" }, { "cmd": "more" },
+    { "cmd": "xxd" }, { "cmd": "base64" }, { "cmd": "hexdump" }, { "cmd": "strings" },
+    { "cmd": "sed" }, { "cmd": "awk" }, { "cmd": "grep" }, { "cmd": "rg" },
+    { "cmd": "source" }, { "cmd": "." },
+    { "cmd": "tee" }, { "cmd": "truncate" }, { "cmd": "rm" }, { "cmd": "shred" }, { "cmd": "mv" }, { "cmd": "cp" },
+    { "cmd": "touch" }, { "cmd": "install" }, { "cmd": "dd" }
+  ]
+}

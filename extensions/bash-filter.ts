@@ -1,50 +1,102 @@
-// ponytail: tokenize + word-class, no shell lexer — accepted gaps per spec.
-// readers leak file *contents*; writers mutate. wc -l/stat do neither.
+// ponytail: statement splitting + first-word-as-command classification.
+// NOT a shell interpreter: word semantics only; unknown commands pass (accepted gap).
+// Command tables (allowed/denied, opts = any-of) come from warden-cmds.json.
 
-const READERS = new Set(["cat", "head", "tail", "less", "more", "xxd", "base64", "hexdump", "strings", "sed", "awk", "grep", "rg", "source", "."]);
-const WRITERS = new Set(["tee", "truncate", "rm", "shred", "mv", "cp", "touch", "install", "dd"]);
-const READER_RE = /\b(cat|head|tail|less|more|xxd|base64|hexdump|strings|sed|awk|grep|rg|source)\b/;
+export type CmdRule = { cmd: string; opts?: string[] };
+export type CmdTables = { allowed: CmdRule[]; denied: CmdRule[] };
 
 export function tokenizeCommand(cmd: string): string[] {
 	const out: string[] = [];
 	for (const m of cmd.matchAll(/"([^"]*)"|'([^']*)'|\S+/g)) {
 		const raw = m[1] !== undefined ? m[1] : m[2] !== undefined ? m[2] : m[0]!;
 		if (m[1] !== undefined || m[2] !== undefined) { out.push(raw); continue; }
-		// split attached redirection (`>/x/f`, `2>/dev/null`) into operator + operand
-		const parts = raw.split(/(?<=[<>])(?=[^<>])|(?<=[^<>])(?=[<>])/);
-		for (const part of parts) {
-			if (part && /[<>]/.test(part) && part.length <= 2) { out.push(part); continue; }
-			if (part) out.push(part);
-		}
+		// split attached redirection (`>/x/f`) into operator + operand
+		for (const part of raw.split(/(?<=[<>])(?=[^<>])|(?<=[^<>])(?=[<>])/)) if (part) out.push(part);
 	}
 	return out;
 }
 
-export function pathIn(tok: string, isPath: (t: string) => boolean): string | null {
-	return (isPath(tok) || tok.split(/[$()`|;&=]/).some(isPath)) ? tok : null;
+// statements on ;/&&/||, pipes inside; quoted text is protected by tokenize
+export function statements(cmd: string): string[][] {
+	const chunks: string[][] = [];
+	for (const line of cmd.split("\n")) {
+		let cur: string[] = [];
+		for (const t of tokenizeCommand(line)) {
+			for (const part of t.split(/(;|\|\||&&|\|)/)) {
+				if (part === ";" || part === "&&" || part === "||" || part === "|") { chunks.push(cur); cur = []; }
+				else if (part) cur.push(part);
+			}
+		}
+		chunks.push(cur);
+	}
+	return chunks.filter((c) => c.length > 0 || chunks.length === 1);
 }
 
-export function readerHit(tokens: string[], isPath: (t: string) => boolean): string | null {
-	let sawPath: string | null = null;
-	for (const t of tokens) {
-		const p = pathIn(t, isPath);
-		if (p !== null) sawPath = p;
+const ENV_ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
+const WRAPPERS = new Set(["sudo", "env", "eval", "exec", "nice", "nohup", "timeout"]);
+const BASENAME = /\/|\$/;
+const SHELL_READER_RE = /(?<![\w$])(cat|head|tail|less|more|xxd|base64|hexdump|strings|sed|awk|grep|rg|source)\b/;
+
+export type Hit = { kind: "reader" | "writer"; path: string; rule: CmdRule; cmd: string };
+
+export function analyzeStatement(toks: string[], tables: CmdTables, isPath: (t: string) => boolean): Hit | null {
+	if (!toks.some((t) => pathIn(t, isPath))) return null;
+	let i = 0;
+	while (i < toks.length && ENV_ASSIGN.test(toks[i]!)) i++;
+	if (i < toks.length && WRAPPERS.has(toks[i]!)) {
+		i++;
+		while (i < toks.length && ENV_ASSIGN.test(toks[i]!)) i++;
 	}
-	if (sawPath === null) return null;
-	if (tokens.some((t) => READERS.has(t))) return sawPath;
-	if (tokens.some((t) => READER_RE.test(t) || t === ".")) return sawPath; // x=$(cat ...) style
-	// plain `< path` is not content disclosure by itself (e.g. `wc -l < f`)
+	if (i >= toks.length) return null;
+	const rawCmd = toks[i]!;
+	const cmd = (BASENAME.test(rawCmd) ? rawCmd.split("/").pop() ?? rawCmd : rawCmd).replace(/[(){}]$/g, "").replace(/["']/g, "");
+	const opts = toks.slice(i + 1);
+	if (ruleFor(tables.allowed, cmd, opts)) return null; // explicitly allowed (e.g. wc, grep -q)
+	const deniedHit = ruleFor(tables.denied, cmd, opts);
+	if (deniedHit) {
+		const path = toks.find((t) => pathIn(t, isPath))!;
+		const isWriter = WRITER_CMDS.has(cmd);
+		return { kind: isWriter ? "writer" : "reader", path, rule: deniedHit, cmd };
+	}
+	if (ruleFor(tables.allowed, cmd, opts)) return null; // explicitly allowed (e.g. wc, grep -q)
+	// redirection into a denied path from any command
+	const redirIndex = toks.findIndex((t) => t === ">" || t === ">>");
+	if (redirIndex !== -1 && redirIndex + 1 < toks.length && pathIn(toks[redirIndex + 1]!, isPath)) {
+		return { kind: "writer", path: toks[redirIndex + 1]!, rule: { cmd }, cmd };
+	}
+	// unknown command: still catch embedded subshell readers like `x=$(cat /x/f)`
+	const sub = toks.find((t) => {
+		const m = t.match(SHELL_READER_RE);
+		return m && tables.denied.some((d) => d.cmd === m[1]);
+	});
+	if (sub) {
+		const m = sub.match(SHELL_READER_RE)!;
+		return { kind: "reader", path: toks.find((t) => pathIn(t, isPath))!, rule: { cmd: m[1] }, cmd: m[1]! };
+	}
 	return null;
 }
 
-// : < path — the `<`-before-path case covered above
+const WRITER_CMDS = new Set(["tee", "truncate", "rm", "shred", "mv", "cp", "touch", "install", "dd"]);
 
-export function writerHit(tokens: string[], isPath: (t: string) => boolean): string | null {
-	let writerSeen = false;
-	for (let i = 0; i < tokens.length; i++) {
-		const tok = tokens[i]!;
-		if (pathIn(tok, isPath) !== null && (writerSeen || tokens[i - 1] === ">" || tokens[i - 1] === ">>")) return tok;
-		if (!isPath(tok) && WRITERS.has(tok)) writerSeen = true;
+function ruleFor(list: CmdRule[], cmd: string, opts: string[]): CmdRule | undefined {
+	for (const r of list) {
+		if (r.cmd !== cmd) continue;
+		if (!r.opts || r.opts.length === 0) return r;
+		// opts is an OR: any listed option present (as flag or prefix=)
+		if (opts.some((o) => r.opts!.some((w) => o === w || (w.endsWith("=") && o.startsWith(w)) || o.startsWith(w + "=")))) return r;
+	}
+	return undefined;
+}
+
+// a token can carry a denied path embedded in subshell text, e.g. `$(cat /x/f)`
+function pathIn(tok: string, isPath: (t: string) => boolean): string | null {
+	return (isPath(tok) || tok.split(/[$()`|;&=]/).some(isPath)) ? tok : null;
+}
+
+export function analyzeCommand(cmd: string, tables: CmdTables, isPath: (t: string) => boolean): Hit | null {
+	for (const st of statements(cmd)) {
+		const hit = analyzeStatement(st, tables, isPath);
+		if (hit) return hit;
 	}
 	return null;
 }

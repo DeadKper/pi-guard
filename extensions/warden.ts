@@ -2,8 +2,8 @@ import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { canonicalPath } from "./patterns.ts";
-import { readerHit, writerHit, tokenizeCommand, pathIn } from "./bash-filter.ts";
-import { loadRules, loadDefaults, firstMatch, type Rule } from "./config.ts";
+import { analyzeCommand } from "./bash-filter.ts";
+import { loadRules, loadDefaults, firstMatch, loadCmds, type Rule, type CmdTables } from "./config.ts";
 
 type Kind = "read" | "write" | "reader" | "writer";
 
@@ -27,13 +27,14 @@ export function blockReason(rule: Rule, kind: Kind, path: string): string {
 
 const AGENT_DIR = join(homedir(), ".pi", "agent");
 
-type State = { rules: Rule[]; cwd: string; ruleFor: (p: string) => Rule | undefined };
+type State = { rules: Rule[]; cwd: string; ruleFor: (p: string) => Rule | undefined; tables: CmdTables };
 
 let state: State | null = null;
 
 async function prepare(ctx: { cwd?: string; hasUI?: boolean; ui?: any }, defaultsFile: string): Promise<void> {
 	const cwd = ctx.cwd ?? process.cwd();
 	const notify = (m: string, lvl?: string) => { try { ctx.hasUI && ctx.ui?.notify(m, lvl as any); } catch {} };
+	const tables = loadCmds(join(AGENT_DIR, "warden-cmds.json"), join(dirname(defaultsFile), "warden-cmds.json"), notify);
 	try {
 		const loaded = await loadRules({
 			cwd,
@@ -44,10 +45,10 @@ async function prepare(ctx: { cwd?: string; hasUI?: boolean; ui?: any }, default
 			ask: async (dir) => ctx.ui.confirm("warden: local rules", `Load local warden rules for ${dir}? [y/N]`),
 			notify,
 		});
-		state = { cwd, rules: loaded.rules, ruleFor: (p) => firstMatch(loaded.rules, p) };
+		state = { cwd, rules: loaded.rules, tables, ruleFor: (p) => firstMatch(loaded.rules, p) };
 	} catch (err) {
 		const rules = loadDefaults(defaultsFile, notify);
-		state = { cwd, rules, ruleFor: (p) => firstMatch(rules, p) };
+		state = { cwd, rules, tables, ruleFor: (p) => firstMatch(rules, p) };
 	}
 }
 
@@ -86,21 +87,13 @@ export default function warden(pi: any) {
 		if (name === "bash") {
 			const cmd = event.input?.command;
 			if (typeof cmd !== "string" || cmd === "") return undefined;
-			const denied = (t: string): boolean => {
-				const c = canonicalPath(t, cwd);
-				return ruleFor(c)?.access === "deny";
-			};
-			const toks = tokenizeCommand(cmd);
-			const isPath = (t: string): boolean => denied(t) || pathIn(t, denied) !== null;
-			const reader = readerHit(toks, isPath);
-			const writer = writerHit(toks, isPath);
-			const hit = reader ?? writer;
+			const denied = (t: string): boolean => ruleFor(canonicalPath(t, cwd))?.access === "deny";
+			const hit = analyzeCommand(cmd, s.tables, denied);
 			if (hit) {
-				const rule = ruleFor(canonicalPath(hit, cwd)) ?? ruleFor(hit);
+				const rule = ruleFor(canonicalPath(hit.path, cwd)) ?? ruleFor(hit.path);
 				if (rule?.access === "deny") {
-					const k = (reader ? "reader" : "writer") as Kind;
-					ctx.hasUI && ctx.ui.notify(`warden: blocked bash ${k} touching ${hit}`, "warning");
-					return { block: true, reason: blockReason(rule, k, hit) };
+					ctx.hasUI && ctx.ui.notify(`warden: blocked bash ${hit.cmd} touching ${hit.path}`, "warning");
+					return { block: true, reason: blockReason(rule, hit.kind as Kind, hit.path) };
 				}
 			}
 		}

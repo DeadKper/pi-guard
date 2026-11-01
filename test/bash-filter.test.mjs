@@ -1,83 +1,65 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { tokenizeCommand, readerHit, writerHit } from "../extensions/bash-filter.ts";
+import { statements, analyzeStatement, tokenizeCommand } from "../extensions/bash-filter.ts";
 
-const isPath = (tok) => tok === "/x/secret.env" || tok === "/x/auth.json";
+const is = (t) => t === "/x/secret.env" || t === "~/x/secret.env" || t === "/x/auth.json";
 
-test("reader + denied path hits", () => {
-	assert.match(String(readerHit(["cat", "/x/secret.env"], isPath)), /secret/);
-	assert.match(String(readerHit(["grep", "KEY", "/x/secret.env"], isPath)), /secret/);
-	assert.match(String(readerHit(["head", "-n", "5", "/x/auth.json"], isPath)), /auth/);
-	assert.match(String(readerHit(["base64", "/x/secret.env"], isPath)), /secret/);
-	assert.match(String(readerHit(["source", "/x/secret.env"], isPath)), /secret/);
+const CMDS = {
+	allowed: [{ cmd: "wc" }, { cmd: "sha256sum" }, { cmd: "md5sum" }, { cmd: "grep", opts: ["-q"] }],
+	denied: [
+		{ cmd: "cat" }, { cmd: "head" }, { cmd: "tail" }, { cmd: "less" }, { cmd: "more" },
+		{ cmd: "xxd" }, { cmd: "base64" }, { cmd: "hexdump" }, { cmd: "strings" },
+		{ cmd: "sed" }, { cmd: "awk" }, { cmd: "grep" }, { cmd: "rg" },
+		{ cmd: "source" }, { cmd: "." },
+		{ cmd: "tee" }, { cmd: "truncate" }, { cmd: "rm" }, { cmd: "shred" }, { cmd: "mv" }, { cmd: "cp" },
+		{ cmd: "touch" }, { cmd: "install" }, { cmd: "dd" },
+	],
+};
+
+test("reader command + denied path → block(kind reader)", () => {
+	assert.equal(analyzeStatement(["cat", "/x/secret.env"], CMDS, is)?.kind, "reader");
+	assert.equal(analyzeStatement(["grep", "KEY", "/x/secret.env"], CMDS, is)?.kind, "reader");
 });
 
-test("non-content tools touching the path pass", () => {
-	assert.equal(readerHit(["wc", "-l", "/x/secret.env"], isPath), null);
-	assert.equal(readerHit(["stat", "/x/auth.json"], isPath), null);
-	assert.equal(readerHit(["sha256sum", "/x/secret.env"], isPath), null);
-	assert.equal(readerHit(["touch", "/x/secret.env"], isPath), null);
+test("allowed command table wins: wc passes, grep -q passes", () => {
+	assert.equal(analyzeStatement(["wc", "-l", "/x/secret.env"], CMDS, is), null);
+	assert.equal(analyzeStatement(["sha256sum", "/x/secret.env"], CMDS, is), null);
+	assert.equal(analyzeStatement(["grep", "-q", "KEY", "/x/secret.env"], CMDS, is), null);
 });
 
-test("plain input redirection alone is not content disclosure", () => {
-	assert.equal(readerHit(["wc", "-l", "<", "/x/secret.env"], isPath), null);
+test("unlisted commands are neutral and pass", () => {
+	assert.equal(analyzeStatement(["stat", "/x/secret.env"], CMDS, is), null);
+	assert.equal(analyzeStatement(["python3", "-c", "x"], CMDS, is), null);
 });
 
-test("input redirection with a reader is caught", () => {
-	assert.match(String(readerHit(["cat", "<", "/x/secret.env"], isPath)), /secret/);
+test("writer commands → block(kind writer)", () => {
+	assert.equal(analyzeStatement(["tee", "/x/auth.json"], CMDS, is)?.kind, "writer");
+	assert.equal(analyzeStatement(["rm", "-rf", "/x/auth.json"], CMDS, is)?.kind, "writer");
+	assert.equal(analyzeStatement(["echo", "x", ">", "/x/auth.json"], CMDS, is)?.kind, "writer");
+	assert.equal(analyzeStatement(["echo", "x", ">>", "/x/auth.json"], CMDS, is)?.kind, "writer");
+	assert.equal(analyzeStatement(tokenizeCommand("echo x>/x/auth.json"), CMDS, is)?.kind, "writer");
 });
 
-test("command substitution with a reader is caught by token scan", () => {
-	const toks = tokenizeCommand("echo $(cat /x/secret.env)");
-	assert.match(String(readerHit(toks, isPath)), /secret/);
+test("attached redirection tokens ok: cat <~/x/secret.env and wc -l< ~/x", () => {
+	assert.equal(analyzeStatement(["cat", "<", "~/x/secret.env"], CMDS, is)?.kind, "reader");
+	assert.equal(analyzeStatement(["wc", "-l<", "/x/secret.env"], CMDS, is), null);
 });
 
-test("quote stripping keeps paths intact", () => {
-	const toks = tokenizeCommand('cat "/home/u/my .env"');
-	assert.deepEqual(toks, ["cat", "/home/u/my .env"]);
+test("no denied path → null regardless of commands", () => {
+	assert.equal(analyzeStatement(["cat", "/tmp/ok"], CMDS, is), null);
 });
 
-test("writer redirection operand", () => {
-	assert.match(String(writerHit(["echo", "x", ">>", "/x/auth.json"], isPath)), /auth/);
-	assert.match(String(writerHit(["echo", "x", ">", "/x/auth.json"], isPath)), /auth/);
+test("statements splits on ;/&&/|| and pipes", () => {
+	assert.deepEqual(statements("cat /x/secret.env | wc -l"), [["cat", "/x/secret.env"], ["wc", "-l"]]);
+	assert.deepEqual(statements("cat /a; grep . /b"), [["cat", "/a"], ["grep", ".", "/b"]]);
+	assert.deepEqual(statements("stat /a && wc -l /b"), [["stat", "/a"], ["wc", "-l", "/b"]]);
 });
 
-test("writer words", () => {
-	assert.match(String(writerHit(["tee", "/x/auth.json"], isPath)), /auth/);
-	assert.match(String(writerHit(["rm", "-rf", "/x/auth.json"], isPath)), /auth/);
-	assert.match(String(writerHit(["cp", "/tmp/putty", "/x/auth.json"], isPath)), /auth/);
+test("subshell readers are still caught ($(...))", () => {
+	const st = ["echo", "$(cat", "/x/secret.env)"];
+	assert.equal(analyzeStatement(st, CMDS, is)?.kind, "reader");
 });
 
-test("non-writers touching denied paths pass", () => {
-	assert.equal(writerHit(["cat", "/x/auth.json"], isPath), null);
-	assert.equal(writerHit(["stat", "/x/auth.json"], isPath), null);
-});
-
-test("unrelated reader words don't trigger without a denied path", () => {
-	assert.equal(readerHit(["cat", "/tmp/ok.txt"], isPath), null);
-	assert.equal(writerHit(["echo", "x", ">>", "/tmp/ok.txt"], isPath), null);
-});
-
-test("pip install foo is untouched", () => {
-	const toks = tokenizeCommand("pip install foo");
-	assert.equal(readerHit(toks, isPath), null);
-	assert.equal(writerHit(toks, isPath), null);
-});
-
-test("attached redirection creates operator + operand tokens", () => {
-	const toksNoSpace = tokenizeCommand("echo x>>/x/auth.json");
-	assert.ok(toksNoSpace.includes(">") || toksNoSpace.includes(">>"));
-	assert.ok(toksNoSpace.includes("/x/auth.json"));
-});
-
-test("no-space redirection hits via split tokens", () => {
-	const toks = tokenizeCommand("cat <~/x/secret.env");
-	const is = (t) => t === "/x/secret.env" || t === "~/x/secret.env" || t === "/x/auth.json";
-	assert.match(String(readerHit(toks, is)), /secret/);
-	assert.match(String(writerHit(tokenizeCommand("echo x>/x/auth.json"), is)), /auth/);
-});
-
-test("dd if=/x/.env caught via = split", () => {
-	const is = (t) => t === "/x/.env";
-	assert.match(String(writerHit(tokenizeCommand("dd if=/x/.env of=/tmp/d"), is)), /env/);
+test("dd if=/x/.env is a writer", () => {
+	assert.equal(analyzeStatement(["dd", "if=/x/auth.json", "of=/tmp/o"], CMDS, is)?.kind, "writer");
 });

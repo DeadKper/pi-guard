@@ -2,6 +2,7 @@
 import { readFileSync, existsSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { matchPath, expandPattern } from "./patterns.ts";
+import { copyFileSync } from "node:fs";
 
 export type Rule = { pattern: string; access: "allow" | "deny"; reason?: string };
 type Registry = { allowed: string[]; declined: string[] };
@@ -46,6 +47,29 @@ export function loadDefaults(file: string, notify?: (m: string, lvl?: string) =>
 }
 
 import { readFileSync as _rf, existsSync as _es } from "node:fs";
+export type CmdRule = { cmd: string; opts?: string[] };
+export type CmdTables = { allowed: CmdRule[]; denied: CmdRule[] };
+
+// command tables: global file is user-owned; template copied there on first run
+export function loadCmds(globalFile: string, templateFile: string, notify: (m: string, lvl?: string) => void, env?: Record<string, string | undefined>): CmdTables {
+	if (!existsSync(globalFile)) {
+		try {
+			mkdirSync(dirname(globalFile), { recursive: true });
+			if (existsSync(templateFile)) copyFileSync(templateFile, globalFile);
+		} catch { /* fall through to template read-only */ }
+	}
+	const source = existsSync(globalFile) ? globalFile : templateFile;
+	const obj = readJson(source);
+	const ok = (l: any): l is CmdRule[] => Array.isArray(l) && l.every((r) => typeof r?.cmd === "string");
+	if (!obj || !ok(obj.allowed) || !ok(obj.denied)) {
+		notify(`warden: malformed command tables ${source} — falling back to shipped template`, "warning");
+		// never hard-fail: read the template read-only when global is broken, else empty tables
+		const tmpl = readJson(templateFile);
+		return tmpl && ok(tmpl.allowed) && ok(tmpl.denied) ? { allowed: tmpl.allowed, denied: tmpl.denied } : { allowed: [], denied: [] };
+	}
+	return { allowed: obj.allowed, denied: obj.denied };
+}
+
 function loadJson(file: string): any | null {
 	if (!_es(file)) return null;
 	try { return JSON.parse(_rf(file, "utf8")); } catch { return undefined; }
