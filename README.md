@@ -128,8 +128,12 @@ copied there on first run; you own it after that):
   is denied). Unlisted commands (`stat`, `python3`, …) pass — warden guards
   against accidents, so keep your table current; you are its means of
   correctness.
-- Statements split on `|`, `;`, `&&`, `||`; so `cat secret | wc -l` passes
-  while `cat secret | tee /tmp/persist` blocks.
+- Statements split on `|`, `;`, `&&`, `||`; each statement is analyzed
+  separately. `cat secret | wc -l` still blocks (the `cat` statement is denied
+  by itself) — pipes are not a bypass. The allowed meta path is
+  `wc -l < /secrets/f` (no reader runs); a pipe into an allowed tool only
+  works when both halves are clean, e.g. `grep '^key' cfg | wc -l` with `grep
+  -q` not needed.
 
 **Prefixes** — `prefixes` in the same file lists wrapper commands whose real
 command follows them (`sudo`, `doas`, `pkexec`, `env`, `timeout`, …). The
