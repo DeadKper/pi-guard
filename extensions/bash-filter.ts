@@ -34,6 +34,7 @@ export function statements(cmd: string): string[][] {
 
 const ENV_ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const DEFAULT_PREFIXES = ["sudo", "doas", "pkexec", "env", "eval", "exec", "nice", "nohup", "timeout", "command", "builtin"];
+const VALUE_OPTS = new Set(["-u", "-g", "-p", "-n", "-k"]);
 const BASENAME = /\/|\$/;
 const SHELL_READER_RE = /(?<![\w$])(cat|head|tail|less|more|xxd|base64|hexdump|strings|sed|awk|grep|rg|source)\b/;
 
@@ -41,12 +42,15 @@ export type Hit = { kind: "reader" | "writer"; path: string; rule: CmdRule; cmd:
 
 export function analyzeStatement(toks: string[], tables: CmdTables, isPath: (t: string) => boolean): Hit | null {
 	if (!toks.some((t) => pathIn(t, isPath))) return null;
-	let i = 0;
-	while (i < toks.length && ENV_ASSIGN.test(toks[i]!)) i++;
 	const prefixes = new Set(tables.prefixes && tables.prefixes.length > 0 ? tables.prefixes : DEFAULT_PREFIXES);
-	if (i < toks.length && prefixes.has(toks[i]!)) {
-		i++;
-		while (i < toks.length && ENV_ASSIGN.test(toks[i]!)) i++;
+	let i = 0;
+	// skip stacked wrappers + env assignments + wrapper flags (with known value flags) until a real command
+	// breaks at the first real cmd, so flag/number skipping never eats a subcommand's own args
+	while (i < toks.length) {
+		const t = toks[i]!;
+		if (prefixes.has(t) || ENV_ASSIGN.test(t) || /^-?[0-9]+[a-zA-Z%]*$/.test(t)) { i++; continue; }
+		if (t.startsWith("-")) { i += VALUE_OPTS.has(t) ? 2 : 1; continue; }
+		break;
 	}
 	if (i >= toks.length) return null;
 	const rawCmd = toks[i]!;

@@ -101,3 +101,20 @@ test("bundling only applies to single-letter wanted opts", () => {
 	assert.equal(analyzeStatement(["find", "-prx", "/x/secret.env"], T, is)?.kind, "reader"); // -pr is not -print
 	assert.equal(analyzeStatement(["grep", "-wq", "KEY", "/x/secret.env"], T, is), null); // single-letter wanted bundles
 });
+
+test("stacked wrappers + env assignments resolve headless never-block/never-cat through prefix loop", () => {
+	const T = {
+		allowed: [{ cmd: "grep", opts: ["-q"] }, "grep"],
+		denied: [{ cmd: "cat" }, { cmd: "head" }],
+		prefixes: ["timeout", "env", "sudo", "nice"],
+	};
+	// env assignment alone before denied cmd
+	assert.ok(analyzeStatement(["FOO=1", "cat", "/x/secret.env"], T, is), "ASD=dsa cat …");
+	// stacked: timeout (numeric arg) + env (VAR=vals) then real cmd
+	assert.ok(analyzeStatement(["timeout", "30", "env", "A=b", "B=c", "cat", "/x/secret.env"], T, is), "timeout 30 env a=1 cat …");
+	assert.ok(analyzeStatement(["sudo", "-u", "me", "cat", "/x/secret.env"], T, is), "sudo opts then cmd ");
+	// options consumed as wrapper args, then cmd resolves
+	assert.ok(analyzeStatement(["timeout", "-k", "5", "30", "head", "/x/secret.env"], T, is), "timeout opts");
+	// wrapper only, no real command
+	assert.equal(analyzeStatement(["timeout", "30"], T, is), null);
+});
