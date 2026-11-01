@@ -1,3 +1,7 @@
 {
-  "extensions": ["./extensions/warden.ts"]
+  "name": "pi-warden",
+  "keywords": ["pi-package"],
+  "pi": {
+    "extensions": ["./extensions/warden.ts"]
+  }
 }

@@ -45,9 +45,9 @@ async function prepare(ctx: { cwd?: string; hasUI?: boolean; ui?: any }, default
 			ask: async (dir) => ctx.ui.confirm("warden: local rules", `Load local warden rules for ${dir}? [y/N]`),
 			notify,
 		});
-		state = { cwd, rules: loaded.rules, tables, ruleFor: (p) => firstMatch(loaded.rules, p) };
+			state = { cwd, rules: loaded.rules, tables, ruleFor: (p) => firstMatch(loaded.rules, p) };
 	} catch (err) {
-		const rules = loadDefaults(defaultsFile, notify);
+			const rules = loadDefaults(defaultsFile, notify);
 		state = { cwd, rules, tables, ruleFor: (p) => firstMatch(rules, p) };
 	}
 }
