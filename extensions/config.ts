@@ -48,6 +48,7 @@ export function loadDefaults(file: string, notify?: (m: string, lvl?: string) =>
 
 import { readFileSync as _rf, existsSync as _es } from "node:fs";
 export type CmdRule = { cmd: string; opts?: string[] };
+// a plain string entry is shorthand: "wc" ≡ { cmd: "wc" }
 export type CmdTables = { allowed: CmdRule[]; denied: CmdRule[] };
 
 // command tables: global file is user-owned; template copied there on first run
@@ -60,14 +61,19 @@ export function loadCmds(globalFile: string, templateFile: string, notify: (m: s
 	}
 	const source = existsSync(globalFile) ? globalFile : templateFile;
 	const obj = readJson(source);
-	const ok = (l: any): l is CmdRule[] => Array.isArray(l) && l.every((r) => typeof r?.cmd === "string");
+	const norm = (l: any): CmdRule[] | null =>
+		Array.isArray(l) && l.every((r) => typeof r === "string" || typeof r?.cmd === "string")
+			? l.map((r) => (typeof r === "string" ? { cmd: r } : r))
+			: null;
+	const ok = (l: any): l is CmdRule[] => norm(l) !== null;
 	if (!obj || !ok(obj.allowed) || !ok(obj.denied)) {
 		notify(`warden: malformed command tables ${source} — falling back to shipped template`, "warning");
 		// never hard-fail: read the template read-only when global is broken, else empty tables
 		const tmpl = readJson(templateFile);
-		return tmpl && ok(tmpl.allowed) && ok(tmpl.denied) ? { allowed: tmpl.allowed, denied: tmpl.denied } : { allowed: [], denied: [] };
+		const nT = tmpl && [norm(tmpl.allowed), norm(tmpl.denied)];
+		return nT[0] && nT[1] ? { allowed: nT[0]!, denied: nT[1]! } : { allowed: [], denied: [] };
 	}
-	return { allowed: obj.allowed, denied: obj.denied };
+	return { allowed: norm(obj.allowed)!, denied: norm(obj.denied)! };
 }
 
 function loadJson(file: string): any | null {
