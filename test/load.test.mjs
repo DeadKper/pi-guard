@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, existsSync, mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, resolve as presolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,14 +28,20 @@ test("extension registers session_start and tool_call handlers", async () => {
 	assert.ok(events.includes("tool_call"), "must hook tool_call");
 });
 
-test("loadCmds copies template to a missing global location", () => {
+test("loadCmds: unified cmdRules shape; missing global = empty, never self-writes", () => {
 	const root = mkdtempSync(join(tmpdir(), "guard-load-"));
-	const global = join(root, "agent", "guard-cmds.json");
+	const global = join(root, "agent", "pi-guard.json");
 	try {
-		const t = loadCmds(global, join(repo, "guard-cmds.json"), () => {});
-		assert.ok(existsSync(global), "template must be copied to global on first load");
-		assert.ok(t.allowed.length > 0 && t.denied.length > 0);
-		assert.ok(Array.isArray(t.prefixes), "prefixes must round-trip from the template");
+		const t = loadCmds(global, join(repo, "pi-guard.json"), () => {});
+		assert.ok(!existsSync(global), "loadCmds must never bootstrap; bootstrapUnified owns that");
+		assert.deepEqual(t, { allowed: [], denied: [] }, "missing global file = empty tables");
+
+		// unified shape round-trips (cmdRules subobject)
+		mkdirSync(dirname(global), { recursive: true });
+		writeFileSync(global, JSON.stringify({ behavior: {}, cmdRules: { allowed: ["ls"], denied: ["rm"] } }));
+		const u = loadCmds(global, join(repo, "pi-guard.json"), () => {});
+		assert.ok(u.allowed.length === 1 && u.denied.length === 1);
+		assert.equal(u.allowed[0].cmd, "ls");
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

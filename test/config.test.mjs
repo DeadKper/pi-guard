@@ -53,12 +53,20 @@ test("user overrides defaults; project absent", async () => {
 	assert.equal((await r.decide("/a/.env2", EMPTY_ENV))?.access, "deny");
 });
 
-test("defaultRules:false drops shipped defaults", async () => {
+test("behavior.pathRules.defaults:false drops shipped defaults", async () => {
 	const s = setup();
 	writeFileSync(s.defaults, JSON.stringify({ rules: [denyEnv] }));
-	writeFileSync(s.user, JSON.stringify({ defaultRules: false }));
+	writeFileSync(s.user, JSON.stringify({ behavior: { pathRules: { enabled: true, defaults: false } }, pathRules: [] }));
 	const r = await loader(s);
 	assert.equal(await r.decide("/a/.env", EMPTY_ENV), undefined);
+});
+
+test("behavior.pathRules.defaults:true keeps shipped defaults", async () => {
+	const s = setup();
+	writeFileSync(s.defaults, JSON.stringify({ rules: [denyEnv] }));
+	writeFileSync(s.user, JSON.stringify({ behavior: { pathRules: { enabled: true, defaults: true } }, pathRules: [] }));
+	const r = await loader(s);
+	assert.equal((await r.decide("/a/.env", EMPTY_ENV))?.access, "deny");
 });
 
 test("malformed config skipped with notify, defaults still protect", async () => {
@@ -153,4 +161,12 @@ test("loadDefaults: malformed/missing fallback yields []", async (t) => {
 		writeFileSync(s.defaults, "{ bad json");
 		assert.deepEqual(loadDefaults(s.defaults), []);
 	});
+});
+
+test("path rule shorthand: bare string = deny", async () => {
+	const s = setup();
+	writeFileSync(s.user, JSON.stringify({ pathRules: ["/a/.env", { pattern: "/a/public", access: "allow" }] }));
+	const r = await loader(s);
+	assert.equal((await r.decide("/a/.env"))?.access, "deny");
+	assert.equal((await r.decide("/a/public"))?.access, "allow");
 });

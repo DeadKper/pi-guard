@@ -38,17 +38,41 @@ bubblewrap territory (see pi-heimdall's sandbox).
 
 ## Config
 
-**Rules** — `guard.json`, one optional file per level. Scanned in:
-
-1. `<project>/.pi/guard.json` (only if the project is consented, has full authority)
-2. `~/.pi/agent/guard.json` (your rules)
-3. `<repo>/guard.json` (shipped defaults; skip with `{"defaultRules": false}` in your file)
+Everything lives in **one file**: `~/.pi/agent/pi-guard.json` (created on first
+run, pre-filled with shipped defaults — cmd tables and env regex rules; you own
+it from then on, guard never rewrites it). Path rules ship as code defaults for
+the layered path system (see below).
 
 ```json
 {
-  "rules": [
+  "behavior": {
+    "pathRules": { "enabled": true },
+    "cmdRules": { "enabled": true },
+    "envRules": { "enabled": true, "ignoreCase": true,
+                  "redactSmart": true, "redactSmartNonMatch": false }
+  },
+  "pathRules": [],
+  "envRules": [
+    { "var": "(\\\\b|_)CREDENTIALS?$", "access": "redact" }
+  ],
+  "cmdRules": { "allowed": [...], "denied": [...], "prefixes": [...] }
+}
+```
+
+**Path rules** — layered config (unique among the three surfaces because they
+support per-project consent):
+
+1. `<project>/.pi/pi-guard.json` (only if the project is consented, full authority)
+2. `~/.pi/agent/pi-guard.json` `pathRules` array (your rules)
+3. `<repo>/pi-guard.json` `pathRules` array (shipped defaults; skip with
+   `behavior.pathRules.defaults: false` in the winning layer)
+
+```json
+{
+  "pathRules": [
     { "pattern": "**/.env.example", "access": "allow" },
-    { "pattern": "**/.env*", "access": "deny", "reason": "dotenv files hold secrets" }
+    "**/.env",                       // bare string = deny (default access)
+    { "pattern": "**/*.pem", "access": "deny", "reason": "certificates" }
   ]
 }
 ```
@@ -62,13 +86,14 @@ overrides the auto-generated block message.
 a missing variable makes the rule unable to match (with a warning). A pattern
 prefix `regex:` is reserved syntax for future use.
 
-**Project consent** — guard maintains `~/.pi/agent/guard-paths.json`:
+**Project consent** — guard maintains `~/.pi/agent/pi-guard-projects.json`
+(generated file; an existing legacy `guard-paths.json` is migrated once):
 
 ```json
 { "allowed": ["/home/you/src/myorg"], "declined": ["/home/you/src/untrusted/repo"] }
 ```
 
-Entering a project with a local `.pi/guard.json` that is on neither list asks
+Entering a project with a local `.pi/pi-guard.json` that is on neither list asks
 once per project ("load local guard rules?"); yes → recorded under `allowed`,
 no → under `declined`. Entries accept globs, so `"~/src/myorg/**"` trusts a
 whole tree without asking. Unlisted project rules are skipped in headless/no-UI
@@ -109,8 +134,8 @@ semantics, and the block-reason contract.
 
 ## Command tables
 
-Bash-blocking decisions read `~/.pi/agent/guard-cmds.json` (shipped template
-copied there on first run; you own it after that):
+Bash-blocking decisions read `cmdRules` from `~/.pi/agent/pi-guard.json`
+(pre-filled with the shipped template on first run; you own it after that):
 
 ```json
 {
@@ -140,3 +165,47 @@ copied there on first run; you own it after that):
 command follows them (`sudo`, `doas`, `pkexec`, `env`, `timeout`, …). The
 shipped template includes a default set; classification skips them and judges
 the command they wrap.
+
+## Env redaction (bash output post-pass)
+
+Bash tool **results** pass through a redaction filter before the model sees
+them, so secrets echoed by commands never enter the transcript.
+
+** bindings caught** — three shapes, one rule set:
+
+- `NAME=value` (shell env, properties, yaml-ish)
+- `"NAME": "value"` (JSON)
+- `--name value` / `--name=value` — only when the flag name itself matches a
+  rule (`--api-key sk-...`); generic flags like `--output` are untouched.
+
+**Smart gate** — a binding whose *value* doesn't look secret-shaped (paths,
+URLs, plain words, numbers) passes through untouched and is recorded in a
+teaching notification instead. Prefixed tokens (`sk-`, `ghp_`, `npm_`,
+`AKIA…`, JWTs), hex runs, UUIDs, base64 blobs, and mixed-class garbage≥12
+chars are redacted. Set `behavior.redactSmartNonMatch: true` to also redact
+secret-shaped values whose *name* matched nothing.
+
+**Rules & knobs** — `envRules` + `behavior.envRules` in `~/.pi/agent/pi-guard.json`:
+
+```json
+{
+  "envRules": {
+    "rules": [
+      { "var": "NPM_TOKEN", "access": "allow" },
+      { "var": "*_TOKEN", "access": "redact" }
+    ],
+    "behavior": {
+      "envRulesEnabled": true,
+      "redactSmart": true,
+      "redactSmartNonMatch": false
+    }
+  }
+}
+```
+
+Shipped name rules (merged first, user rules win on first-match):
+`*_KEY, *_TOKEN, *_PASS*, *_SECRET, *_CREDENTIAL*, AWS_*, GH_*, GITHUB_*,
+GIT_*, DOCKER_*`. Name matching is segmented (`*_KEY` hits `MY_API_KEY` and
+`apiKey`; acronyms split as units — `AUTH_Token` → `AUTH`+`Token`).
+`allow` always wins for that name. `envRulesEnabled: false` disables the
+entire pipeline; path and cmd rules are unaffected.

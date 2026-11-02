@@ -1,9 +1,11 @@
 import { homedir } from "node:os";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { canonicalPath } from "./patterns.ts";
 import { analyzeCommand } from "./bash-filter.ts";
 import { loadRules, loadDefaults, firstMatch, loadCmds, type Rule, type CmdTables } from "./config.ts";
+import { loadEnvUnified, loadUnified, bootstrapUnified, redactBashResult, type EnvConfig } from "./env-config.ts";
 
 type Kind = "read" | "write" | "reader" | "writer";
 
@@ -27,44 +29,71 @@ export function blockReason(rule: Rule, kind: Kind, path: string): string {
 
 const AGENT_DIR = join(homedir(), ".pi", "agent");
 
-type State = { rules: Rule[]; cwd: string; ruleFor: (p: string) => Rule | undefined; tables: CmdTables };
+type State = { rules: Rule[]; cwd: string; ruleFor: (p: string) => Rule | undefined; tables: CmdTables; env: EnvConfig };
 
 let state: State | null = null;
 
-async function prepare(ctx: { cwd?: string; hasUI?: boolean; ui?: any }, defaultsFile: string): Promise<void> {
+async function prepare(ctx: { cwd?: string; hasUI?: boolean; ui?: any }, repoTemplate: string): Promise<void> {
 	const cwd = ctx.cwd ?? process.cwd();
 	const notify = (m: string, lvl?: string) => { try { ctx.hasUI && ctx.ui?.notify(m, lvl as any); } catch {} };
-	const tables = loadCmds(join(AGENT_DIR, "guard-cmds.json"), join(dirname(defaultsFile), "guard-cmds.json"), notify);
+	const tables = loadCmds(join(AGENT_DIR, "pi-guard.json"), repoTemplate, notify);
 	try {
 		const loaded = await loadRules({
 			cwd,
-			userFile: join(AGENT_DIR, "guard.json"),
-			defaultsFile,
-			registryFile: join(AGENT_DIR, "guard-paths.json"),
+			userFile: unifiedFile,
+			repoTemplate,
+			registryFile: join(AGENT_DIR, "pi-guard-projects.json"),
 			hasUI: ctx.hasUI,
 			ask: async (dir) => ctx.ui.confirm("guard: local rules", `Load local guard rules for ${dir}? [y/N]`),
 			notify,
 		});
-			state = { cwd, rules: loaded.rules, tables, ruleFor: (p) => firstMatch(loaded.rules, p) };
+			state = { cwd, rules: loaded.rules, tables, ruleFor: (p) => firstMatch(loaded.rules, p), env: envCfgOrDefaults(notify, repoTemplate) };
 	} catch (err) {
-			const rules = loadDefaults(defaultsFile, notify);
-		state = { cwd, rules, tables, ruleFor: (p) => firstMatch(rules, p) };
+			const rules = loadDefaults(repoTemplate, notify);
+		state = { cwd, rules, tables, ruleFor: (p) => firstMatch(rules, p), env: envCfgOrDefaults(notify, repoTemplate) };
 	}
+}
+
+
+export type CmdTableSeed = { allowed: unknown[]; denied: unknown[]; prefixes?: unknown[] };
+
+function envCfgOrDefaults(notify: (m: string, lvl?: string) => void, repoTemplate: string): EnvConfig {
+	function seedEnvRules(repoTemplate: string): EnvRule[] {
+		try {
+			const seed = JSON.parse(readFileSync(repoTemplate, "utf8"));
+			return Array.isArray(seed?.envRules) ? seed.envRules : [];
+		} catch { return []; }
+	}
+	function seedCmdTables(repoTemplate: string): CmdTableSeed {
+		try {
+			const t = JSON.parse(readFileSync(repoTemplate, "utf8"));
+			return { allowed: t?.cmdRules?.allowed ?? [], denied: t?.cmdRules?.denied ?? [], prefixes: t?.cmdRules?.prefixes };
+		} catch { return { allowed: [], denied: [] }; }
+	}
+	const unifiedFile = join(AGENT_DIR, "pi-guard.json");
+	// Bootstrap on first ever run: pre-fills cmd tables + env regex defaults so
+	// the file is the complete rule source from day one.
+	bootstrapUnified(unifiedFile, repoTemplate, {
+		cmdRules: seedCmdTables(repoTemplate),
+		envRules: seedEnvRules(repoTemplate),
+	});
+	const beh = loadUnified(unifiedFile, repoTemplate);
+	return loadEnvUnified(unifiedFile, beh);
 }
 
 function reset(): void {
 	state = null;
 }
 
-export default function guard(pi: any) {
-	const defaultsFile = join(dirname(fileURLToPath(import.meta.url))!, "..", "guard.json");
+export default function guard(pi: any, defaultsFileArg?: string) {
+	const repoTemplate = defaultsFileArg ?? join(dirname(fileURLToPath(import.meta.url))!, "..", "pi-guard.json");
 
 	pi.on("session_start", async (_e: any, ctx: any) => {
-		await prepare(ctx, defaultsFile);
+		await prepare(ctx, repoTemplate);
 	});
 
 	pi.on("tool_call", async (event: any, ctx: any) => {
-		if (!state) await prepare(ctx ?? {}, defaultsFile);
+		if (!state) await prepare(ctx ?? {}, repoTemplate);
 		const s = state!;
 		const cwd = ctx.cwd ?? s.cwd;
 		const ruleFor = (p: string): Rule | undefined => s.ruleFor(p);
@@ -88,8 +117,13 @@ export default function guard(pi: any) {
 			const cmd = event.input?.command;
 			if (typeof cmd !== "string" || cmd === "") return undefined;
 			const denied = (t: string): boolean => ruleFor(canonicalPath(t, cwd))?.access === "deny";
-			const hit = analyzeCommand(cmd, s.tables, denied);
-			if (hit) {
+			// behavior.cmdRules.enabled: false → no smart reader/writer filter;
+			// every denied-path touch denies outright (spec interplay matrix)
+			const pathTouched = s.env.behavior.cmdRulesEnabled
+				? analyzeCommand(cmd, s.tables, denied)
+				: bashTouchesDeniedPath(cmd, denied);
+			if (pathTouched) {
+				const hit = pathTouched;
 				const rule = ruleFor(canonicalPath(hit.path, cwd)) ?? ruleFor(hit.path);
 				if (rule?.access === "deny") {
 					ctx.hasUI && ctx.ui.notify(`guard: blocked bash ${hit.cmd} touching ${hit.path}`, "warning");
@@ -99,6 +133,24 @@ export default function guard(pi: any) {
 		}
 		return undefined;
 	});
+
+	pi.on("tool_result", async (event: any, ctx: any) => {
+		if (event.toolName !== "bash" || event.isError) return undefined;
+		if (!state) await prepare(ctx ?? {}, repoTemplate);
+		const s = state!;
+		if (!s.env.behavior.envRulesEnabled) return undefined;
+		const notify = (m: string, lvl?: string) => { try { if (ctx?.hasUI) ctx?.ui?.notify(m, lvl as any); } catch {} };
+		let changed = false;
+		const content = event.content?.map((c: any) => {
+			if (c.type !== "text" || typeof c.text !== "string") return c;
+			const redacted = redactBashResult(c.text, s.env, notify);
+			if (redacted !== c.text) { changed = true; return { ...c, text: redacted }; }
+			return c;
+		});
+		if (!changed) return undefined;
+		return { content };
+	});
 }
+
 
 export { reset };

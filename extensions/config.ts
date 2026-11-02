@@ -1,9 +1,8 @@
 // ponytail: config = read 3 layers in trust order + one consent ask; nothing clever.
-import { readFileSync, existsSync, writeFileSync, mkdirSync } from "node:fs";
+import { readFileSync, existsSync, writeFileSync, mkdirSync, renameSync } from "node:fs";
 import { dirname } from "node:path";
 import { matchPath, expandPattern } from "./patterns.ts";
 import { copyFileSync } from "node:fs";
-
 export type Rule = { pattern: string; access: "allow" | "deny"; reason?: string };
 type Registry = { allowed: string[]; declined: string[] };
 
@@ -18,67 +17,62 @@ function readJson(file: string): any | null {
 
 function validRules(obj: any, file: string, notify: (m: string, lvl?: string) => void, env?: Record<string, string | undefined>): Rule[] | null {
 	if (obj === null) return null; // absent
-	if (obj === undefined || !Array.isArray(obj.rules)) {
+	// unified pathRules array or legacy {rules: [...]} shape
+	const list = Array.isArray(obj) ? obj : Array.isArray(obj?.rules) ? obj.rules : null;
+	if (list === null) {
 		notify(`guard: malformed config ${file} — skipped`, "warning");
 		return null;
 	}
 	const kept: Rule[] = [];
-	for (const r of obj.rules) {
-		if (typeof r?.pattern !== "string" || (r.access !== "allow" && r.access !== "deny")) {
+	for (const r of list) {
+		// shorthand: bare string pattern = deny (path default access)
+		const rule = typeof r === "string" ? { pattern: r, access: "deny" as const } : r;
+		if (typeof rule?.pattern !== "string" || (rule.access !== "allow" && rule.access !== "deny")) {
 			notify(`guard: dropped malformed rule in ${file}`, "warning");
 			continue;
 		}
-		if (r.pattern.startsWith("regex:")) {
-			notify(`guard: regex: patterns are reserved and not supported yet — dropped rule "${r.pattern}"`, "warning");
+		if (rule.pattern.startsWith("regex:")) {
+			notify(`guard: regex: patterns are reserved and not supported yet — dropped rule "${rule.pattern}"`, "warning");
 			continue;
 		}
-		const { missingVars } = expandPattern(r.pattern, env ?? process.env);
+		const { missingVars } = expandPattern(rule.pattern, env ?? process.env);
 		if (missingVars.length > 0) {
-			notify(`guard: rule pattern "${r.pattern}" uses unset variable(s) ${missingVars.join(", ")} — rule cannot match`, "warning");
+			notify(`guard: rule pattern "${rule.pattern}" uses unset variable(s) ${missingVars.join(", ")} — rule cannot match`, "warning");
 			continue;
 		}
-		kept.push(r);
+		kept.push(rule);
 	}
 	return kept;
 }
 
-export function loadDefaults(file: string, notify?: (m: string, lvl?: string) => void): Rule[] {
-	return validRules(loadJson(file) as any, file, (m) => notify?.(m, "warning").valueOf(), process.env as any) ?? [];
-}
-
-import { readFileSync as _rf, existsSync as _es } from "node:fs";
 export type CmdRule = { cmd: string; opts?: string[] };
 // a plain string entry is shorthand: "wc" ≡ { cmd: "wc" }
 export type CmdTables = { allowed: CmdRule[]; denied: CmdRule[]; prefixes?: string[] };
 
 // command tables: global file is user-owned; template copied there on first run
 export function loadCmds(globalFile: string, templateFile: string, notify: (m: string, lvl?: string) => void, env?: Record<string, string | undefined>): CmdTables {
-	if (!existsSync(globalFile)) {
-		try {
-			mkdirSync(dirname(globalFile), { recursive: true });
-			if (existsSync(templateFile)) copyFileSync(templateFile, globalFile);
-		} catch { /* fall through to template read-only */ }
-	}
-	const source = existsSync(globalFile) ? globalFile : templateFile;
-	const obj = readJson(source);
+	// unified ~/.pi/agent/pi-guard.json is the only cmd source: it is
+	// bootstrapped (cmdRules prefilled from the repo template) by env-config
+	// before this runs. No template copy here — copying would clobber
+	// env/behavior sections of a unified file.
+	const raw = readJson(globalFile);
+	// read the cmdRules subobject (unified shape); tolerate a flat fallback
+	// table during transition.
+	const obj = raw && raw.cmdRules && Array.isArray(raw.cmdRules.allowed) ? raw.cmdRules : raw;
 	const norm = (l: any): CmdRule[] | null =>
 		Array.isArray(l) && l.every((r) => typeof r === "string" || typeof r?.cmd === "string")
 			? l.map((r) => (typeof r === "string" ? { cmd: r } : r))
 			: null;
 	const ok = (l: any): l is CmdRule[] => norm(l) !== null;
 	if (!obj || !ok(obj.allowed) || !ok(obj.denied)) {
-		notify(`guard: malformed command tables ${source} — falling back to shipped template`, "warning");
-		// never hard-fail: read the template read-only when global is broken, else empty tables
-		const tmpl = readJson(templateFile);
-		const nT = tmpl && [norm(tmpl.allowed), norm(tmpl.denied)];
-		return nT[0] && nT[1] ? { allowed: nT[0]!, denied: nT[1]!, prefixes: Array.isArray(tmpl.prefixes) ? tmpl.prefixes : undefined } : { allowed: [], denied: [] };
+		notify("guard: malformed command tables in pi-guard.json — defaulting to empty", "warning");
+		return { allowed: [], denied: [] };
 	}
 	return { allowed: norm(obj.allowed)!, denied: norm(obj.denied)!, prefixes: Array.isArray(obj.prefixes) ? obj.prefixes.filter((x: any) => typeof x === "string") : undefined };
 }
 
-function loadJson(file: string): any | null {
-	if (!_es(file)) return null;
-	try { return JSON.parse(_rf(file, "utf8")); } catch { return undefined; }
+export function loadDefaults(file: string, notify?: (m: string, lvl?: string) => void): Rule[] {
+	return validRules(readJson(file), file, (m) => notify?.(m, "warning"), process.env) ?? [];
 }
 
 export function firstMatch(rules: Rule[], path: string, env?: Record<string, string | undefined>): Rule | undefined {
@@ -86,6 +80,14 @@ export function firstMatch(rules: Rule[], path: string, env?: Record<string, str
 }
 
 function readRegistry(file: string): Registry {
+	// one-time migration: rename legacy guard-paths.json -> pi-guard-projects.json
+	const legacy = file.replace("pi-guard-projects.json", "guard-paths.json");
+	try {
+		if (file !== legacy && !existsSync(file) && existsSync(legacy)) {
+			mkdirSync(dirname(file), { recursive: true });
+			renameSync(legacy, file);
+		}
+	} catch { /* fall through: both files read-only */ }
 	const obj = readJson(file);
 	return { allowed: Array.isArray(obj?.allowed) ? obj.allowed : [], declined: Array.isArray(obj?.declined) ? obj.declined : [] };
 }
@@ -110,16 +112,18 @@ export async function loadRules(opts: {
 	const reg = readRegistry(opts.registryFile);
 
 	let project: Rule[] | null = null;
-	const localFile = `${opts.cwd}/.pi/guard.json`;
+	const localFile = `${opts.cwd}/.pi/pi-guard.json`;
+	const localLegacy = `${opts.cwd}/.pi/guard.json`; // tolerated, migrated mentally
+	const localSource = existsSync(localFile) ? localFile : (existsSync(localLegacy) ? localLegacy : null);
 	const onList = (list: string[]) => list.some((p) => matchPath(p, opts.cwd, env));
-	if (existsSync(localFile)) {
+	if (localSource) {
 		if (onList(reg.allowed)) {
-			project = validRules(readJson(localFile), localFile, notify, env);
+			project = validRules(readJson(localSource), localSource, notify, env);
 		} else if (!onList(reg.declined) && opts.ask && opts.hasUI !== false) {
 			if (await opts.ask(opts.cwd)) {
 				reg.allowed.push(opts.cwd);
 				writeRegistry(opts.registryFile, reg);
-				project = validRules(readJson(localFile), localFile, notify, env);
+				project = validRules(readJson(localSource), localSource, notify, env);
 			} else {
 				reg.declined.push(opts.cwd);
 				writeRegistry(opts.registryFile, reg);
@@ -130,8 +134,20 @@ export async function loadRules(opts: {
 	}
 
 	const userObj = readJson(opts.userFile);
-	const user = validRules(userObj, opts.userFile, notify, env);
-	const defaults = (userObj?.defaultRules === false) ? null : validRules(readJson(opts.defaultsFile), opts.defaultsFile, notify, env);
+	// unified pi-guard.json carries pathRules array; legacy flat guard.json keeps rules
+	// undefined (malformed JSON) must still reach validRules for the warn;
+	// null (file absent) is silent-skip.
+	const userPaths = userObj === null
+		? null
+		: userObj === undefined ? undefined /* malformed: validRules warns */
+		: Array.isArray(userObj.pathRules) ? userObj.pathRules : userObj.rules;
+	const user = validRules(userPaths, opts.userFile, notify, env);
+	// defaults come from the repo template's pathRules; gated by the USER
+	// file's behavior.pathRules.defaults (spec: per-pipeline defaults toggle).
+	const tbl = readJson(opts.defaultsFile);
+	const defaults = (userObj?.behavior?.pathRules?.defaults === false)
+		? null
+		: validRules(tbl?.pathRules ?? tbl?.rules, opts.defaultsFile, notify, env);
 
 	const rules: Rule[] = [...(project ?? []), ...(user ?? []), ...(defaults ?? [])];
 	const decide = (path: string, penv: Record<string, string | undefined> = env): Promise<Rule | undefined> =>
