@@ -36,11 +36,13 @@ let state: State | null = null;
 async function prepare(ctx: { cwd?: string; hasUI?: boolean; ui?: any }, repoTemplate: string): Promise<void> {
 	const cwd = ctx.cwd ?? process.cwd();
 	const notify = (m: string, lvl?: string) => { try { ctx.hasUI && ctx.ui?.notify(m, lvl as any); } catch {} };
+	const unifiedFile = join(AGENT_DIR, "pi-guard.json");
 	const tables = loadCmds(join(AGENT_DIR, "pi-guard.json"), repoTemplate, notify);
 	try {
 		const loaded = await loadRules({
 			cwd,
 			userFile: unifiedFile,
+			defaultsFile: repoTemplate,
 			repoTemplate,
 			registryFile: join(AGENT_DIR, "pi-guard-projects.json"),
 			hasUI: ctx.hasUI,
@@ -83,6 +85,11 @@ function envCfgOrDefaults(notify: (m: string, lvl?: string) => void, repoTemplat
 
 function reset(): void {
 	state = null;
+}
+
+function debugState(): { rules: number; first?: string; cwd?: string } | null {
+	if (!state) return null;
+	return { rules: state.rules.length, first: state.rules[0] ? JSON.stringify(state.rules[0]) : undefined, cwd: state.cwd };
 }
 
 export default function guard(pi: any, defaultsFileArg?: string) {
@@ -153,4 +160,4 @@ export default function guard(pi: any, defaultsFileArg?: string) {
 }
 
 
-export { reset };
+export { reset, debugState };
