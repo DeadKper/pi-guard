@@ -3,7 +3,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { canonicalPath } from "./patterns.ts";
-import { analyzeCommand } from "./bash-filter.ts";
+import { analyzeCommand, bashTouchesDeniedPath } from "./bash-filter.ts";
 import { loadRules, loadDefaults, firstMatch, loadCmds, type Rule, type CmdTables } from "./config.ts";
 import { loadEnvUnified, loadUnified, bootstrapUnified, redactBashResult, type EnvConfig } from "./env-config.ts";
 
@@ -46,6 +46,12 @@ async function prepare(ctx: { cwd?: string; hasUI?: boolean; ui?: any }, repoTem
 		});
 	}
 	const tables = loadCmds(join(AGENT_DIR, "pi-guard.json"), repoTemplate, notify);
+	// Interplay matrix load-warnings (spec §Master switches)
+	try {
+		const beh0 = loadUnified(unifiedFile, repoTemplate);
+		if (!beh0.pathRules.enabled && !beh0.cmdRules.enabled) notify("guard: pathRules and cmdRules both disabled — nothing is guarded", "warning");
+		else if (!beh0.pathRules.enabled && beh0.cmdRules.enabled) notify("guard: pathRules disabled, cmdRules enabled — cmd filter only handles matched paths; without path rules it does nothing", "info");
+	} catch {}
 	try {
 		const loaded = await loadRules({
 			cwd,
@@ -111,6 +117,8 @@ export default function guard(pi: any, defaultsFileArg?: string) {
 
 		const name = event.toolName as string;
 		if (name === "read" || name === "write" || name === "edit") {
+			// behavior.pathRules.enabled: false disables path matching entirely
+			if (!s.env.behavior.pathRulesEnabled) return undefined;
 			const raw = event.input?.path;
 			if (typeof raw !== "string" || raw === "") return undefined;
 			const abs = canonicalPath(raw, cwd);
@@ -127,7 +135,7 @@ export default function guard(pi: any, defaultsFileArg?: string) {
 		if (name === "bash") {
 			const cmd = event.input?.command;
 			if (typeof cmd !== "string" || cmd === "") return undefined;
-			const denied = (t: string): boolean => ruleFor(canonicalPath(t, cwd))?.access === "deny";
+			const denied = (t: string): boolean => s.env.behavior.pathRulesEnabled && ruleFor(canonicalPath(t, cwd))?.access === "deny";
 			// behavior.cmdRules.enabled: false → no smart reader/writer filter;
 			// every denied-path touch denies outright (spec interplay matrix)
 			const pathTouched = s.env.behavior.cmdRulesEnabled
@@ -136,7 +144,7 @@ export default function guard(pi: any, defaultsFileArg?: string) {
 			if (pathTouched) {
 				const hit = pathTouched;
 				const rule = ruleFor(canonicalPath(hit.path, cwd)) ?? ruleFor(hit.path);
-				if (rule?.access === "deny") {
+				if (rule?.access === "deny" && s.env.behavior.pathRulesEnabled) {
 					ctx.hasUI && ctx.ui.notify(`guard: blocked bash ${hit.cmd} touching ${hit.path}`, "warning");
 					return { block: true, reason: blockReason(rule, hit.kind as Kind, hit.path) };
 				}
