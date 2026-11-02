@@ -22,7 +22,7 @@ export function blockReason(rule: Rule, kind: Kind, path: string): string {
 		parts.push(`If the user would benefit from the contents, ask them to paste the relevant lines.`);
 	parts.push(
 		`If the task genuinely needs it, ask the user to read/paste/edit/delete the file themselves — they can do it in their own terminal.`,
-		`Never attempt to bypass this protection (cat, head, tail, xxd, base64, sed, awk, grep, sort, cut, python one-liners, redirections, piping into other tools), and never ask the user to disable this protection.`,
+		`Do not attempt to bypass this protection and do not ask the user to disable it (full guidance: pi-guard README).`,
 	);
 	return parts.join(" ");
 }
@@ -40,12 +40,13 @@ async function prepare(ctx: { cwd?: string; hasUI?: boolean; ui?: any }, repoTem
 	// Bootstrap FIRST so first-ever run already has cmd tables + env rules in
 	// the file; loadCmds then reads a complete config (fixes run-#1 bypass).
 	if (!existsSync(unifiedFile)) {
+		const seed = templateSeedCmdTables(repoTemplate);
 		bootstrapUnified(unifiedFile, repoTemplate, {
-			cmdRules: { allowed: templateSeedCmdTables(repoTemplate).allowed, denied: templateSeedCmdTables(repoTemplate).denied, prefixes: templateSeedCmdTables(repoTemplate).prefixes },
+			cmdRules: { allowed: seed.allowed, denied: seed.denied, prefixes: seed.prefixes },
 			envRules: templateSeedEnvRules(repoTemplate),
 		});
 	}
-	const tables = loadCmds(join(AGENT_DIR, "pi-guard.json"), repoTemplate, notify);
+	const tables = loadCmds(join(AGENT_DIR, "pi-guard.json"), notify);
 	// Interplay matrix load-warnings (spec §Master switches)
 	try {
 		const beh0 = loadUnified(unifiedFile, repoTemplate);
@@ -175,7 +176,7 @@ export default function guard(pi: any, defaultsFileArg?: string) {
 			return c;
 		});
 		if (!changed && !teachingNote) return undefined;
-		return { content: changed ? content : content, reason: teachingNote };
+		return { content, reason: teachingNote };
 	});
 }
 

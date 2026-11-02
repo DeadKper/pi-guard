@@ -32,14 +32,14 @@ test("loadCmds: unified cmdRules shape; missing global = empty, never self-write
 	const root = mkdtempSync(join(tmpdir(), "guard-load-"));
 	const global = join(root, "agent", "pi-guard.json");
 	try {
-		const t = loadCmds(global, join(repo, "pi-guard.json"), () => {});
+		const t = loadCmds(global, () => {});
 		assert.ok(!existsSync(global), "loadCmds must never bootstrap; bootstrapUnified owns that");
 		assert.deepEqual(t, { allowed: [], denied: [] }, "missing global file = empty tables");
 
 		// unified shape round-trips (cmdRules subobject)
 		mkdirSync(dirname(global), { recursive: true });
 		writeFileSync(global, JSON.stringify({ behavior: {}, cmdRules: { allowed: ["ls"], denied: ["rm"] } }));
-		const u = loadCmds(global, join(repo, "pi-guard.json"), () => {});
+		const u = loadCmds(global, () => {});
 		assert.ok(u.allowed.length === 1 && u.denied.length === 1);
 		assert.equal(u.allowed[0].cmd, "ls");
 	} finally {

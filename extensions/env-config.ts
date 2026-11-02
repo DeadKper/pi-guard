@@ -13,7 +13,8 @@ export function redactBashResult(content: string, cfg: EnvConfig, notify: (m: st
     : res.notifiedNames.length > 0
       ? `(guard: ${res.notifiedNames.join(", ")} bound plausible-secret-named values that passed the shape filter — verify they are safe to keep in the transcript)`
       : undefined;
-  notify(res.note ?? '', res.hits > 0 && res.notifiedNames.length === 0 ? 'info' : 'warning');
+  if (res.hits > 0) notify(res.note!, 'info');
+  if (res.notifiedNames.length > 0) notify(res.note!, 'warning');
   return { text: res.text, note };
 }
 
@@ -30,7 +31,8 @@ export type UnifiedBehavior = {
 // nothing hardcoded here.
 
 function readTemplateBehavior(templateFile?: string): UnifiedBehavior {
-  const def: UnifiedBehavior = { pathRules: { enabled: true, defaults: true }, cmdRules: { enabled: false, defaults: false }, envRules: { enabled: true, defaults: true, ignoreCase: true, redactSmart: true, redactSmartNonMatch: false } };
+  // template-less fallback follows the spec (all shipped true) — template is the point of record
+  const def: UnifiedBehavior = { pathRules: { enabled: true, defaults: true }, cmdRules: { enabled: true, defaults: false }, envRules: { enabled: true, defaults: true, ignoreCase: true, redactSmart: true, redactSmartNonMatch: false } };
   if (!templateFile || !existsSync(templateFile)) return def;
   try {
     const b = JSON.parse(readFileSync(templateFile, "utf8"))?.behavior;

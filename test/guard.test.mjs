@@ -9,8 +9,8 @@ test("reason carries denial, path, hardening", () => {
 	const r = blockReason(deny, "read", "/home/u/.pi/agent/auth.json");
 	assert.match(r, /Blocked/);
 	assert.match(r, /auth\.json/);
-	assert.match(r, /Never attempt to bypass/);
-	assert.match(r, /never ask the user to disable/);
+	assert.match(r, /Do not attempt to bypass/);
+	assert.match(r, /do not ask the user to disable/);
 	assert.match(r, /ask the user/i);
 });
 

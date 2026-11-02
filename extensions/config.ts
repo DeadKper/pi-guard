@@ -15,6 +15,13 @@ function readJson(file: string): any | null {
 	}
 }
 
+function projectRuleObject(raw: any): any {
+	if (raw === null || raw === undefined) return raw;
+	if (Array.isArray(raw)) return raw;
+	if (Array.isArray(raw.pathRules)) return raw.pathRules; // README-documented project shape
+	return raw; // legacy {rules:[...]} decoded inside validRules
+}
+
 function validRules(obj: any, file: string, notify: (m: string, lvl?: string) => void, env?: Record<string, string | undefined>): Rule[] | null {
 	if (obj === null) return null; // absent
 	// unified pathRules array or legacy {rules: [...]} shape
@@ -50,7 +57,7 @@ export type CmdRule = { cmd: string; opts?: string[] };
 export type CmdTables = { allowed: CmdRule[]; denied: CmdRule[]; prefixes?: string[] };
 
 // command tables: global file is user-owned; template copied there on first run
-export function loadCmds(globalFile: string, templateFile: string, notify: (m: string, lvl?: string) => void, env?: Record<string, string | undefined>): CmdTables {
+export function loadCmds(globalFile: string, notify: (m: string, lvl?: string) => void, env?: Record<string, string | undefined>): CmdTables {
 	// unified ~/.pi/agent/pi-guard.json is the only cmd source: it is
 	// bootstrapped (cmdRules prefilled from the repo template) by env-config
 	// before this runs. No template copy here — copying would clobber
@@ -130,12 +137,12 @@ export async function loadRules(opts: {
 	const onList = (list: string[]) => list.some((p) => matchPath(p, opts.cwd, env));
 	if (localSource) {
 		if (onList(reg.allowed)) {
-			project = validRules(readJson(localSource), localSource, notify, env);
+			project = validRules(projectRuleObject(readJson(localSource)), localSource, notify, env);
 		} else if (!onList(reg.declined) && opts.ask && opts.hasUI !== false) {
 			if (await opts.ask(opts.cwd)) {
 				reg.allowed.push(opts.cwd);
 				writeRegistry(opts.registryFile, reg);
-				project = validRules(readJson(localSource), localSource, notify, env);
+				project = validRules(projectRuleObject(readJson(localSource)), localSource, notify, env);
 			} else {
 				reg.declined.push(opts.cwd);
 				writeRegistry(opts.registryFile, reg);

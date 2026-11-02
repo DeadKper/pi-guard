@@ -77,7 +77,6 @@ export function analyzeStatement(toks: string[], tables: CmdTables, isPath: (t: 
 		const isWriter = WRITER_CMDS.has(cmd);
 		return { kind: isWriter ? "writer" : "reader", path, rule: deniedHit, cmd };
 	}
-	if (ruleFor(tables.allowed, cmd, opts)) return null; // explicitly allowed (e.g. wc, grep -q)
 	// redirection into a denied path from any command
 	const redirIndex = toks.findIndex((t) => t === ">" || t === ">>");
 	if (redirIndex !== -1 && redirIndex + 1 < toks.length && pathIn(toks[redirIndex + 1]!, isPath)) {
