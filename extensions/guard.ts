@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { canonicalPath } from "./patterns.ts";
@@ -37,6 +37,14 @@ async function prepare(ctx: { cwd?: string; hasUI?: boolean; ui?: any }, repoTem
 	const cwd = ctx.cwd ?? process.cwd();
 	const notify = (m: string, lvl?: string) => { try { ctx.hasUI && ctx.ui?.notify(m, lvl as any); } catch {} };
 	const unifiedFile = join(AGENT_DIR, "pi-guard.json");
+	// Bootstrap FIRST so first-ever run already has cmd tables + env rules in
+	// the file; loadCmds then reads a complete config (fixes run-#1 bypass).
+	if (!existsSync(unifiedFile)) {
+		bootstrapUnified(unifiedFile, repoTemplate, {
+			cmdRules: { allowed: templateSeedCmdTables(repoTemplate).allowed, denied: templateSeedCmdTables(repoTemplate).denied, prefixes: templateSeedCmdTables(repoTemplate).prefixes },
+			envRules: templateSeedEnvRules(repoTemplate),
+		});
+	}
 	const tables = loadCmds(join(AGENT_DIR, "pi-guard.json"), repoTemplate, notify);
 	try {
 		const loaded = await loadRules({
@@ -60,27 +68,23 @@ async function prepare(ctx: { cwd?: string; hasUI?: boolean; ui?: any }, repoTem
 export type CmdTableSeed = { allowed: unknown[]; denied: unknown[]; prefixes?: unknown[] };
 
 function envCfgOrDefaults(notify: (m: string, lvl?: string) => void, repoTemplate: string): EnvConfig {
-	function seedEnvRules(repoTemplate: string): EnvRule[] {
-		try {
-			const seed = JSON.parse(readFileSync(repoTemplate, "utf8"));
-			return Array.isArray(seed?.envRules) ? seed.envRules : [];
-		} catch { return []; }
-	}
-	function seedCmdTables(repoTemplate: string): CmdTableSeed {
-		try {
-			const t = JSON.parse(readFileSync(repoTemplate, "utf8"));
-			return { allowed: t?.cmdRules?.allowed ?? [], denied: t?.cmdRules?.denied ?? [], prefixes: t?.cmdRules?.prefixes };
-		} catch { return { allowed: [], denied: [] }; }
-	}
 	const unifiedFile = join(AGENT_DIR, "pi-guard.json");
-	// Bootstrap on first ever run: pre-fills cmd tables + env regex defaults so
-	// the file is the complete rule source from day one.
-	bootstrapUnified(unifiedFile, repoTemplate, {
-		cmdRules: seedCmdTables(repoTemplate),
-		envRules: seedEnvRules(repoTemplate),
-	});
 	const beh = loadUnified(unifiedFile, repoTemplate);
 	return loadEnvUnified(unifiedFile, beh);
+}
+
+// template seeders (moved out of envCfgOrDefaults; called from prepare before loadCmds)
+function templateSeedEnvRules(repoTemplate: string): EnvRule[] {
+	try {
+		const seed = JSON.parse(readFileSync(repoTemplate, "utf8"));
+		return Array.isArray(seed?.envRules) ? seed.envRules : [];
+	} catch { return []; }
+}
+function templateSeedCmdTables(repoTemplate: string): CmdTableSeed {
+	try {
+		const t = JSON.parse(readFileSync(repoTemplate, "utf8"));
+		return { allowed: t?.cmdRules?.allowed ?? [], denied: t?.cmdRules?.denied ?? [], prefixes: t?.cmdRules?.prefixes };
+	} catch { return { allowed: [], denied: [] }; }
 }
 
 function reset(): void {

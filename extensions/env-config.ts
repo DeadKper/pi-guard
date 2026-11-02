@@ -1,5 +1,6 @@
 import { redactBindings, type EnvRule, type EnvBehavior } from "./env-rules.ts";
-import { readFileSync, existsSync, writeFileSync } from "node:fs";
+import { readFileSync, existsSync, writeFileSync, mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 export type EnvConfig = { rules: EnvRule[]; behavior: EnvBehavior };
 
@@ -99,6 +100,7 @@ export function bootstrapUnified(
   try {
     let tpl: any = null;
     try { tpl = repoTemplate ? JSON.parse(readFileSync(repoTemplate, "utf8")) : null; } catch { /* no template */ }
+    mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, JSON.stringify({
       behavior: tpl?.behavior ?? readTemplateBehavior(repoTemplate),
       pathRules: [],
