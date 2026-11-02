@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { canonicalPath } from "./patterns.ts";
 import { analyzeCommand, bashTouchesDeniedPath } from "./bash-filter.ts";
-import { loadRules, loadDefaults, firstMatch, loadCmds, type Rule, type CmdTables } from "./config.ts";
+import { loadRules, loadDefaults, firstMatch, loadCmds, projectConsent, type Rule, type CmdTables } from "./config.ts";
 import { loadEnvUnified, loadUnified, bootstrapUnified, redactBashResult, type EnvConfig } from "./env-config.ts";
 
 type Kind = "read" | "write" | "reader" | "writer";
@@ -63,20 +63,26 @@ async function prepare(ctx: { cwd?: string; hasUI?: boolean; ui?: any }, repoTem
 			ask: async (dir) => ctx.ui.confirm("guard: local rules", `Load local guard rules for ${dir}? [y/N]`),
 			notify,
 		});
-			state = { cwd, rules: loaded.rules, tables, ruleFor: (p) => firstMatch(loaded.rules, p), env: envCfgOrDefaults(notify, repoTemplate) };
+			state = { cwd, rules: loaded.rules, tables, ruleFor: (p) => firstMatch(loaded.rules, p), env: envCfgOrDefaults(notify, repoTemplate, cwd) };
 	} catch (err) {
 			const rules = loadDefaults(repoTemplate, notify);
-		state = { cwd, rules, tables, ruleFor: (p) => firstMatch(rules, p), env: envCfgOrDefaults(notify, repoTemplate) };
+		state = { cwd, rules, tables, ruleFor: (p) => firstMatch(rules, p), env: envCfgOrDefaults(notify, repoTemplate, cwd) };
 	}
 }
 
 
 export type CmdTableSeed = { allowed: unknown[]; denied: unknown[]; prefixes?: unknown[] };
 
-function envCfgOrDefaults(notify: (m: string, lvl?: string) => void, repoTemplate: string): EnvConfig {
+function envCfgOrDefaults(notify: (m: string, lvl?: string) => void, repoTemplate: string, cwd = process.cwd()): EnvConfig {
 	const unifiedFile = join(AGENT_DIR, "pi-guard.json");
 	const beh = loadUnified(unifiedFile, repoTemplate);
-	return loadEnvUnified(unifiedFile, beh);
+	// project envRules overlay: only when the project's local rules are consented
+	// (same registry used by pathRules; no new consent flow)
+	const localFile = `${cwd}/.pi/pi-guard.json`;
+	const localFileLegacy = `${cwd}/.pi/guard.json`;
+	const projectFile = existsSync(localFile) ? localFile : existsSync(localFileLegacy) ? localFileLegacy : undefined;
+	const consented = projectFile ? projectConsent(join(AGENT_DIR, "pi-guard-projects.json"), cwd) : "none";
+	return loadEnvUnified(unifiedFile, beh, consented === "allowed" ? projectFile : undefined, notify);
 }
 
 // template seeders (moved out of envCfgOrDefaults; called from prepare before loadCmds)
@@ -140,7 +146,7 @@ export default function guard(pi: any, defaultsFileArg?: string) {
 			// every denied-path touch denies outright (spec interplay matrix)
 			const pathTouched = s.env.behavior.cmdRulesEnabled
 				? analyzeCommand(cmd, s.tables, denied)
-				: bashTouchesDeniedPath(cmd, denied);
+				: bashTouchesDeniedPath(cmd, denied, cwd);
 			if (pathTouched) {
 				const hit = pathTouched;
 				const rule = ruleFor(canonicalPath(hit.path, cwd)) ?? ruleFor(hit.path);
@@ -160,14 +166,16 @@ export default function guard(pi: any, defaultsFileArg?: string) {
 		if (!s.env.behavior.envRulesEnabled) return undefined;
 		const notify = (m: string, lvl?: string) => { try { if (ctx?.hasUI) ctx?.ui?.notify(m, lvl as any); } catch {} };
 		let changed = false;
+		let teachingNote: string | undefined;
 		const content = event.content?.map((c: any) => {
 			if (c.type !== "text" || typeof c.text !== "string") return c;
 			const redacted = redactBashResult(c.text, s.env, notify);
-			if (redacted !== c.text) { changed = true; return { ...c, text: redacted }; }
+			if (redacted.note) teachingNote = redacted.note;
+			if (redacted.text !== c.text) { changed = true; return { ...c, text: redacted.text }; }
 			return c;
 		});
-		if (!changed) return undefined;
-		return { content };
+		if (!changed && !teachingNote) return undefined;
+		return { content: changed ? content : content, reason: teachingNote };
 	});
 }
 

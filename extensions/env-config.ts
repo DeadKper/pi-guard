@@ -6,17 +6,15 @@ export type EnvConfig = { rules: EnvRule[]; behavior: EnvBehavior };
 
 export type RedactionResult = ReturnType<typeof redactBindings>;
 
-export function redactBashResult(content: string, cfg: EnvConfig, notify: (m: string, lvl?: string) => void): string {
+export function redactBashResult(content: string, cfg: EnvConfig, notify: (m: string, lvl?: string) => void): { text: string; note?: string } {
   const res = redactBindings(content, cfg.rules, cfg.behavior);
-  if (res.notifiedNames.length > 0) {
-    // teaching notify: these had secret-looking NAMES but passed the shape test
-    notify(
-      `guard: ${res.notifiedNames.join(", ")} bound plausible-secret-named values that passed the shape filter — verify they are safe to keep in the transcript`,
-      "warning"
-    );
-  }
-  if (res.hits > 0) notify(`guard: redacted ${res.hits} env binding(s) in bash output (values do not belong in the transcript)`, "info");
-  return res.text;
+  const note = res.hits > 0 && res.notifiedNames.length === 0
+    ? `(${res.hits} env binding(s) redacted here before reaching the model — values do not belong in the transcript)`
+    : res.notifiedNames.length > 0
+      ? `(guard: ${res.notifiedNames.join(", ")} bound plausible-secret-named values that passed the shape filter — verify they are safe to keep in the transcript)`
+      : undefined;
+  notify(res.note ?? '', res.hits > 0 && res.notifiedNames.length === 0 ? 'info' : 'warning');
+  return { text: res.text, note };
 }
 
 
@@ -65,10 +63,34 @@ export function loadUnified(file: string, templateFile?: string): UnifiedBehavio
 // Unified env-rules read: top-level envRules array is the only rule source.
 // Shipped defaults are ALREADY inside the file (bootstrap pre-filled them);
 // user edits rule content there. [] = nothing guarded.
-export function loadEnvUnified(file: string, behavior: UnifiedBehavior, projectFile?: string): EnvConfig {
+function validEnvRules(list: unknown[], file: string, notify: (m: string, lvl?: string) => void): EnvRule[] {
+  const kept: EnvRule[] = [];
+  for (const r of list) {
+    const norm = typeof r === "string"
+      ? { regex: r, access: "redact" as const }  // bare string = redact shorthand
+      : r as any;
+    const regex = norm?.regex ?? norm?.var;
+    if (typeof regex !== "string" || (norm?.access !== "allow" && norm?.access !== "redact" && norm?.access !== "deny" && norm?.access !== undefined)) {
+      notify(`guard: dropped malformed env rule in ${file}`, "warning");
+      continue;
+    }
+    try { void new RegExp(regex); } catch {
+      notify(`guard: invalid env regex in ${file} — dropped rule "${String(regex).slice(0, 40)}"`, "warning");
+      continue;
+    }
+    kept.push(norm.access === undefined ? { regex, access: "redact" as const, ...(norm.ignoreCase !== undefined ? { ignoreCase: norm.ignoreCase } as any : {}) } as EnvRule : norm as EnvRule);
+  }
+  return kept;
+}
+export function loadEnvUnified(file: string, behavior: UnifiedBehavior, projectFile?: string, notify?: (m: string, lvl?: string) => void): EnvConfig {
+  const nf = notify ?? (() => {});
   let obj: any;
   try { obj = JSON.parse(readFileSync(file, "utf8")); } catch { return { rules: [], behavior: behaviorFromUnified(behavior) }; }
-  const user = Array.isArray(obj?.envRules) ? obj.envRules : [];
+  const user = Array.isArray(obj?.envRules) ? validEnvRules(obj.envRules, file, nf)
+    : obj?.envRules && typeof obj.envRules === "object" && Array.isArray(obj.envRules.rules)
+      // legacy envelope {envRules:{rules:[...]}} tolerated, deprecated
+      ? validEnvRules(obj.envRules.rules, file, nf)
+      : [];
   const withProject = projectFile && existsSync(projectFile)
     ? (() => { let p: any; try { p = JSON.parse(readFileSync(projectFile, "utf8")); } catch { return user; }
         return Array.isArray(p?.envRules) ? [...p.envRules, ...user] : user; })()

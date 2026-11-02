@@ -1,5 +1,6 @@
 // ponytail: statement splitting + first-word-as-command classification.
 // NOT a shell interpreter: word semantics only; unknown commands pass (accepted gap).
+import { join } from "node:path";
 // Command tables (allowed/denied, opts = any-of): seeded at bootstrap into
 // Command tables (allowed/denied): read from the unified ~/.pi/agent/pi-guard.json,
 
@@ -7,9 +8,13 @@ export type CmdRule = { cmd: string; opts?:string[] };
 export type CmdTables = { allowed: CmdRule[]; denied: CmdRule[]; prefixes?: string[] };
 
 // cmdRules disabled fallback: does the command text touch a denied path at all?
-export function bashTouchesDeniedPath(cmd: string, isPath: (t: string) => boolean): Hit | null {
+export function bashTouchesDeniedPath(cmd: string, isPath: (t: string) => boolean, cwd = ""): Hit | null {
 	for (const t of tokenizeCommand(cmd)) {
 		if (/^[~.]?\//.test(t) && isPath(t)) return { kind: "writer", path: t, rule: { cmd: "?" } };
+		// bare relative (e.g. `.env`, `secrets.txt`) resolves against cwd
+		if (!/^[~.]?\//.test(t) && !/^-[A-Za-z-]/.test(t) && !/^\$|^\(/.test(t) && cwd && isPath(join(cwd, t))) {
+			return { kind: "writer", path: join(cwd, t), rule: { cmd: "?" } };
+		}
 	}
 	return null;
 }

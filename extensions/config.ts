@@ -75,6 +75,18 @@ export function loadDefaults(file: string, notify?: (m: string, lvl?: string) =>
 	return validRules(readJson(file), file, (m) => notify?.(m, "warning"), process.env) ?? [];
 }
 
+export function projectConsent(
+	registryFile: string,
+	cwd: string,
+	env?: Record<string, string | undefined>
+): "allowed" | "declined" | "unknown" {
+	const reg = readRegistry(registryFile);
+	const onList = (list: string[]) => list.some((p) => matchPath(p, cwd, env ?? process.env));
+	if (onList(reg.allowed)) return "allowed";
+	if (onList(reg.declined)) return "declined";
+	return "unknown";
+}
+
 export function firstMatch(rules: Rule[], path: string, env?: Record<string, string | undefined>): Rule | undefined {
 	return rules.find((r) => matchPath(r.pattern, path, env ?? process.env));
 }

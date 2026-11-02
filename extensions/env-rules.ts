@@ -16,69 +16,6 @@
 
 // ---------- name segmentation (spec: three shape detectors, one splitter) ----------
 
-/**
- * Split a variable/JSON-key name into word segments, adapting to its casing
- * convention. Returns segments without empties.
- *
- * 1. UPPER_SNAKE → split on `_`.
- * 2. camel/Pascal (lower→upper transitions, no separators) → split at
- *    caps→lower switches with acronym grouping (consecutive caps stay one).
- * 3. else → split on [-_. ] boundaries.
- * Mixed: boundary-split first, then camel-rule inside each chunk.
- */
-export function splitNameSegments(name: string): string[] {
-  if (!name) return [];
-
-  const hasSep = /[-_. ]/.test(name);
-  const isScreaming = /^[A-Z0-9_]+$/.test(name.replace(/[-_.]/g, "_"));
-
-  // Pure UPPER_SNAKE: split on _ (and normalize other seps away)
-  if (isScreaming) {
-    return name.split(/[-_. ]+/).filter(Boolean);
-  }
-
-  // Chunk on separators first, then apply camel rule inside chunks.
-  const chunks = name.split(/([-_. ]+)/).filter((c) => c && !/[-_. ]/.test(c));
-  const segments: string[] = [];
-  for (const chunk of chunks) {
-    segments.push(...splitCamel(chunk));
-  }
-  if (segments.length > 0) return segments;
-
-  // No separators, no camel transitions (single word like "production")
-  return chunks.filter(Boolean);
-}
-
-/**
- * Camel splitter with acronym grouping: a run of consecutive capitals is ONE
- * segment; cut at the capital that starts a caps→lower word.
- * `AUTHToken` → AUTH, Token. `MYApiKey` → MY, Api, Key. `apiKey` → api, key.
- */
-function splitCamel(chunk: string): string[] {
-  if (!chunk) return [];
-  const out: string[] = [];
-  let cur = chunk[0];
-  for (let i = 1; i < chunk.length; i++) {
-    const c = chunk[i];
-    const next = chunk[i + 1];
-    const cStartsWord = /[A-Z]/.test(c) && (!next || /[a-z]/.test(next));
-    const prevWasWord = /[a-z0-9]/.test(cur[cur.length - 1]);
-    // In a pure-caps chunk every letter is caps: no lowercase word ever starts,
-    // and `!next` on the last cap must NOT cut (acronym integrity).
-    const pureCapsChunk = /^[A-Z0-9]+$/.test(chunk);
-    if (!pureCapsChunk && cStartsWord && (prevWasWord || cur.length > 1)) {
-      out.push(cur); cur = c;
-    } else {
-      cur += c;
-    }
-  }
-  if (cur) out.push(cur);
-  // camelCase names (chunk starts lowercase): normalize word-initial-cap
-  // segments to lowercase (apiKey → [api, key]); PascalCase/acronyms keep caps.
-  if (/^[a-z]/.test(chunk)) return out.map((s) => s.toLowerCase());
-  return out;
-}
-
 // ---------- rule matching (regex rules) ----------
 
 export interface EnvRule {

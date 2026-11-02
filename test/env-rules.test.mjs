@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  splitNameSegments,
   firstMatch,
   secretShaped,
   redactBindings,
@@ -12,31 +11,7 @@ const SHIPPED_ENV_RULES = JSON.parse(readFileSync(new URL("../pi-guard.json", im
 
 // ---------- expected results, decided BEFORE implementation (spec semantics) ----------
 
-// Segment splitting (spec: UPPER_SNAKE → `_`; camel → caps transitions with
-// acronym grouping; else `[-_. ]`; mixed → boundary split then camel inside
-// separator-free chunks; consecutive caps = one word-unit).
-test("splitNameSegments: UPPER_SNAKE splits on _", () => {
-  assert.deepEqual(splitNameSegments("MY_API_KEY"), ["MY", "API", "KEY"]);
-});
-test("splitNameSegments: camel splits at caps transitions", () => {
-  assert.deepEqual(splitNameSegments("apiKey"), ["api", "key"]);
-});
-test("splitNameSegments: PascalCase with acronym grouping", () => {
-  // caps→upper+lower switch cuts; consecutive caps stay one unit
-  assert.deepEqual(splitNameSegments("MYApiKey"), ["MY", "Api", "Key"]);
-  assert.deepEqual(splitNameSegments("AUTHToken"), ["AUTH", "Token"]);
-  assert.deepEqual(splitNameSegments("AUTHKey"), ["AUTH", "Key"]);
-});
-test("splitNameSegments: kebab/dotted/plain", () => {
-  assert.deepEqual(splitNameSegments("stripe-secret"), ["stripe", "secret"]);
-  assert.deepEqual(splitNameSegments("my.api_key"), ["my", "api", "key"]); // mixed: both boundaries
-});
-test("splitNameSegments: AUTH_Token gives AUTH,Token (not auth,t,oken)", () => {
-  assert.deepEqual(splitNameSegments("AUTH_Token"), ["AUTH", "Token"]);
-});
-
-// Name matching (segment-aligned; trailing-half secret position)
-// Rule `_API*` vs MY_API_URL: API is mid-name, URL trailing → NO match.
+// Name matching (regex era)
 test("firstMatch: regex rules anchored by author (KEY$ misses API midname, hits APIKEY)", () => {
   assert.equal(firstMatch("MY_API_URL", [{ regex: "KEY$", access: "redact" }]), null);
   assert.equal(firstMatch("MY_API_KEY", [{ regex: "KEY$", access: "redact" }])?.access, "redact");
