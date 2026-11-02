@@ -187,8 +187,8 @@ secret-shaped values whose *name* matched nothing.
 
 **Rules & knobs** — `envRules` array + `behavior.envRules` knobs in
 `~/.pi/agent/pi-guard.json`. Rule schema: `{"regex": "...", "access":
-"redact|deny|allow", "ignoreCase": true|false|null}` — `access` defaults to
-`redact`, `ignoreCase` null/absent falls back to
+"allow|redact", "ignoreCase": true|false|null}` — `access` defaults to
+`redact` when absent, `ignoreCase` null/absent falls back to
 `behavior.envRules.ignoreCase`. Bare strings are shorthand for redact:
 
 ```json
@@ -211,9 +211,9 @@ secret-shaped values whose *name* matched nothing.
 ```
 
 Shipped regexes live in the repo template and are prefilled at bootstrap;
-first-match wins, `allow` beats redact for that name, `deny` blocks the
-whole result. `behavior.envRules.enabled: false` disables the entire
-pipeline; path and cmd rules are unaffected.
+first-match wins, `allow` beats redact for that name.
+`behavior.envRules.enabled: false` disables the entire pipeline; path and
+cmd rules are unaffected.
 
 Accepted env gaps: remote-echo interpolation (`$(...)`, backticks),
 non-bash tools, and multi-line JSON/YAML payloads are not scanned; values

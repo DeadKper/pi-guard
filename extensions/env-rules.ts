@@ -40,7 +40,8 @@ export function firstMatch(
     const r: any = typeof raw === "string" ? { regex: raw, access: "redact" } : raw;
     const pattern = typeof r?.regex === "string" && r.regex.length > 0 ? r.regex : r?.var;
     if (typeof pattern !== "string" || pattern.length === 0) continue;
-    if (r.access !== "allow" && r.access !== "redact") continue;
+    // access absent/undefined defaults to redact; deny is not a valid env access
+    if (r.access && r.access !== "allow" && r.access !== "redact") continue;
     const ic = r.ignoreCase === null || r.ignoreCase === undefined ? ignoreCaseDefault : r.ignoreCase;
     try {
       if (new RegExp(pattern, ic ? "i" : "").test(name)) return { ...r, regex: pattern };

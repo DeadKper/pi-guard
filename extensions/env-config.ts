@@ -70,7 +70,7 @@ function validEnvRules(list: unknown[], file: string, notify: (m: string, lvl?: 
       ? { regex: r, access: "redact" as const }  // bare string = redact shorthand
       : r as any;
     const regex = norm?.regex ?? norm?.var;
-    if (typeof regex !== "string" || (norm?.access !== "allow" && norm?.access !== "redact" && norm?.access !== "deny" && norm?.access !== undefined)) {
+    if (typeof regex !== "string" || (norm?.access !== "allow" && norm?.access !== "redact" && norm?.access !== undefined)) {
       notify(`guard: dropped malformed env rule in ${file}`, "warning");
       continue;
     }
