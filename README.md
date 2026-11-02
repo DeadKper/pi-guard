@@ -185,27 +185,36 @@ teaching notification instead. Prefixed tokens (`sk-`, `ghp_`, `npm_`,
 chars are redacted. Set `behavior.redactSmartNonMatch: true` to also redact
 secret-shaped values whose *name* matched nothing.
 
-**Rules & knobs** — `envRules` + `behavior.envRules` in `~/.pi/agent/pi-guard.json`:
+**Rules & knobs** — `envRules` array + `behavior.envRules` knobs in
+`~/.pi/agent/pi-guard.json`. Rule schema: `{"regex": "...", "access":
+"redact|deny|allow", "ignoreCase": true|false|null}` — `access` defaults to
+`redact`, `ignoreCase` null/absent falls back to
+`behavior.envRules.ignoreCase`. Bare strings are shorthand for redact:
 
 ```json
 {
-  "envRules": {
-    "rules": [
-      { "var": "NPM_TOKEN", "access": "allow" },
-      { "var": "*_TOKEN", "access": "redact" }
-    ],
-    "behavior": {
-      "envRulesEnabled": true,
+  "envRules": [
+    "(\\b|_)(PASSWORD|PASSWD|PASSPHRASE)$|^PASSWORD$|^PASSWD$",
+    "NPM_TOKEN"
+  ],
+  "behavior": {
+    "envRules": {
+      "enabled": true,
+      "ignoreCase": true,
       "redactSmart": true,
       "redactSmartNonMatch": false
-    }
+    },
+    "pathRules": { "enabled": true, "defaults": true },
+    "cmdRules": { "enabled": true, "defaults": false }
   }
 }
 ```
 
-Shipped name rules (merged first, user rules win on first-match):
-`*_KEY, *_TOKEN, *_PASS*, *_SECRET, *_CREDENTIAL*, AWS_*, GH_*, GITHUB_*,
-GIT_*, DOCKER_*`. Name matching is segmented (`*_KEY` hits `MY_API_KEY` and
-`apiKey`; acronyms split as units — `AUTH_Token` → `AUTH`+`Token`).
-`allow` always wins for that name. `envRulesEnabled: false` disables the
-entire pipeline; path and cmd rules are unaffected.
+Shipped regexes live in the repo template and are prefilled at bootstrap;
+first-match wins, `allow` beats redact for that name, `deny` blocks the
+whole result. `behavior.envRules.enabled: false` disables the entire
+pipeline; path and cmd rules are unaffected.
+
+Accepted env gaps: remote-echo interpolation (`$(...)`, backticks),
+non-bash tools, and multi-line JSON/YAML payloads are not scanned; values
+already echoed into the transcript before the first redaction stay there.
