@@ -148,6 +148,27 @@ test("rule with missing variable is dropped at load with warning", async () => {
 });
 
 import { firstMatch, loadDefaults } from "../extensions/config.ts";
+import { readFileSync as rf } from "node:fs";
+// shipped path rules: template suffixes allowed, real env files denied
+const SHIPPED_PATH_RULES = JSON.parse(rf(new URL("../pi-guard.json", import.meta.url), "utf8")).pathRules
+  .map((r) => (typeof r === "string" ? { pattern: r, access: "deny" } : r));
+const pathHit = (p) => firstMatch(SHIPPED_PATH_RULES, p, EMPTY_ENV)?.access;
+test("shipped: template suffixes (.j2 etc.) allowed", () => {
+	for (const p of ["/p/.env.j2", "/p/.env.jinja", "/p/.env.jinja2", "/p/.env.template", "/p/.env.example"])
+		assert.equal(pathHit(p), "allow", p);
+});
+test("shipped: bare .env, config-ext and env-name suffixes denied", () => {
+	for (const p of [
+		"/p/.env", "/p/.env.json", "/p/.env.jsonc", "/p/.env.toml", "/p/.env.yaml",
+		"/p/.env.yml", "/p/.env.ini", "/p/.env.cfg", "/p/.env.conf", "/p/.env.properties",
+		"/p/.env.local", "/p/.env.dev", "/p/.env.development", "/p/.env.prod",
+		"/p/.env.production", "/p/.env.staging", "/p/.env.stage", "/p/.env.qa", "/p/.env.test",
+	])
+		assert.equal(pathHit(p), "deny", p);
+});
+test("shipped: unknown suffixes (.env.erb) neither denied nor claimed", () => {
+	assert.equal(pathHit("/p/.env.erb"), undefined);
+});
 test("firstMatch: allow-before-deny in same list returns the allow", () => {
 	const rules = [allowExample, denyEnv];
 	assert.equal(firstMatch(rules, "/p/.env.example", EMPTY_ENV)?.access, "allow");

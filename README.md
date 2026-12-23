@@ -70,8 +70,9 @@ support per-project consent):
 ```json
 {
   "pathRules": [
-    { "pattern": "**/.env.example", "access": "allow" },
+    { "pattern": "**/.env.{example,template,j2}", "access": "allow" },
     "**/.env",                       // bare string = deny (default access)
+    "**/.env.{json,toml,yaml,local,dev,prod,staging}",  // config/env suffixes = deny
     { "pattern": "**/*.pem", "access": "deny", "reason": "certificates" }
   ]
 }
@@ -104,7 +105,9 @@ consulted fresh each session start.
 
 ## What is protected by default
 
-`.env*` (except `.env.example`), `~/.pi/agent/auth.json`, `~/.ssh/**`, cloud
+`**/.env` and `.env.*` with config extensions (json, toml, yaml, ini, …) or
+environment names (local, dev, prod, staging, …); template suffixes like
+`.env.j2`, `.env.template`, `.env.example` stay readable, `~/.pi/agent/auth.json`, `~/.ssh/**`, cloud
 credential dirs (`~/.aws`, `~/.gnupg`, `~/.kube`, `~/.docker`, `~/.config/gh`),
 `~/.netrc`, `~/.vault-token`, `*.pem`/`*.key`/`*.p12`/`*.pfx`,
 `**/credentials.json`, `**/service-account.json`. Notably **not** blanket

@@ -17,9 +17,9 @@
     }
   },
   "pathRules": [
-    { "pattern": "**/.env.example", "access": "allow" },
+    { "pattern": "**/.env.{example,template,sample,dist,j2,jinja,jinja2}", "access": "allow" },
     "**/.env",
-    "**/.env.*",
+    "**/.env.{json,jsonc,toml,yaml,yml,ini,cfg,conf,xml,properties,lock,local,dev,development,prod,production,stage,staging,qa,test,testing,ci,cicd,shared}",
     "~/.pi/agent/auth.json",
     "~/.ssh/**",
     "~/.aws/**",
